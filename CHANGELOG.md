@@ -13,6 +13,7 @@
 - **文案与可访问性**：面板文案全部走 Client locale 服务，zh/en 字典成对（其它语言回退英文）；补 focus-ring token、`@media (hover:hover)`、`prefers-reduced-motion`、`aria-live` 进度播报、`aria-expanded`/可区分 `aria-label`。
 - **检查结果按严重度分组**：「需要处理」放高危/提醒，「提示」放信息项；每条都带可执行动作（修复 / 启动网页版 / 复制信息 / 求助报告），信息项不再出现"看得到、动不了"的情况。
 - **文案改为官方口径**：全部检查项的标题与说明按「现象 → 影响 → 处理建议」重写（JS 39 条 · PowerShell 33 条），面板自身文案统一为「检查 / 修复 / 提示」，去掉口语化比喻与对话式措辞。
+- **文档改为官方口径**：README、插件 README、docs/ 全部 10 篇、bugs/ 18 篇案例、UPDATES/HANDOFF/CONTRIBUTING 的叙述文字统一改写为客观陈述，去掉口号、比喻与对话体；修正 EXE 菜单编号与 	ools/rescue-main.ps1 实际菜单一致，修正 docs/baseline.md 相对链接，EXE 菜单中「起网页版（逃生）」改为「启动网页版」。
 - 新增 `tests/client-ui.test.mjs`（字典成对且无死键、文案键存在、禁止 import 宿主 Client 包、禁止写死颜色、类名前缀、修复录默认折叠、CSS 配平与 hover 归属）并接入 CI。
 
 ## v0.14.13 — 2026-11-22

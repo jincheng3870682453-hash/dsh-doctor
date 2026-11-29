@@ -136,7 +136,7 @@ function Start-RescueWeb {
         $started = Start-Process -FilePath $source -ArgumentList @('web', '--port', [string]$port, '--no-open') -WindowStyle Hidden -PassThru -RedirectStandardOutput $stdoutFile -RedirectStandardError $stderrFile
     }
 
-    Write-DoctorInfo '正在等网页版就绪（最多 2 分钟，期间菜单会显示进度，不会假装卡死）…'
+    Write-DoctorInfo '正在等待网页版就绪（最长 2 分钟；期间菜单会显示进度）…'
     $tokenUrl = $null
     for ($attempt = 1; $attempt -le 120; $attempt += 1) {
         Start-Sleep -Seconds 1
@@ -161,7 +161,7 @@ function Start-RescueWeb {
             try { if (Test-Path -LiteralPath $stdoutFile) { $outTail = ([string](Get-Content -LiteralPath $stdoutFile -Raw -Encoding UTF8)).Trim() } } catch { }
             $codeText = ''
             try { if ($null -ne $started.ExitCode) { $codeText = ' 出口代码 ' + [string]$started.ExitCode } } catch { }
-            Write-DoctorWarn ('逃生进程提前退出。' + $codeText + $(if ($tail) { ' 报错：' + $tail } elseif ($outTail) { ' 输出：' + $outTail } else { '' }))
+            Write-DoctorWarn ('网页版进程提前退出。' + $codeText + $(if ($tail) { ' 报错：' + $tail } elseif ($outTail) { ' 输出：' + $outTail } else { '' }))
             return
         }
     }
@@ -442,7 +442,7 @@ function Invoke-RescueMenu {
         Write-Host '   5) 隔离 profile 里的宿主包副本'
         Write-Host '   6) 恢复被清空的 cordis.patch.yml'
         Write-Host '   7) 从备份回滚'
-        Write-Host '   8) 起网页版（逃生）'
+        Write-Host '   8) 启动网页版'
         Write-Host '   9) 生成环境差异报告（对照标准 DSH，可提交 issue）'
         Write-Host '   10) 清理登录 cookie 累积（先完全退出 DSH）'
         Write-Host '   0) 退出'

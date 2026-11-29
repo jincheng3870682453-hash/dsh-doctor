@@ -1,33 +1,33 @@
-# 01 · 桌面图标全变白纸
+# 01 · 桌面图标显示为空白
 
-## 症状
+## 现象
 
-桌面上的快捷方式、文件夹全部变成白色空白图标；"此电脑 / 回收站 / Edge" 这些系统项正常。
-删图标缓存、`ie4uinit -show`、重建 thumbcache、重启电脑都无效。
+桌面上的快捷方式与文件夹图标全部显示为空白；「此电脑 / 回收站 / Edge」等系统项正常。
+删除图标缓存、执行 `ie4uinit -show`、重建 thumbcache、重启电脑均无效。
 
-## 根因
+## 原因
 
-DSH 把桌面注册成了工作区。每次给工作区授沙箱写权限时，会在桌面上盖三件套：
+DSH 将桌面注册为工作区。每次为工作区授予沙箱写权限时，会在桌面上添加三项 ACL 条目：
 
 ```
 S-1-4-xxx:(OI)(CI)(W,D,DC)            ← 能力 ACE，放行写入
 Everyone:(CI)(DENY)(DC)               ← 拒绝删除，永不回收
-Mandatory Label\Low:(OI)(CI)(NW)      ← 元凶：桌面被降成低完整性
+Mandatory Label\Low:(OI)(CI)(NW)      ← 原因：桌面被降为低完整性
 ```
 
-Explorer 在低完整性目录里取不到图标 → 全部变白。
+Explorer 在低完整性目录中无法读取图标，图标因此显示为空白。
 
-## 修法
+## 修复方式
 
-1. `icacls "<桌面>" /save <备份>` 先备份；
-2. `icacls "<桌面>" /setintegritylevel '(OI)(CI)Medium'`；
-3. `icacls "<桌面>" /remove:d '*S-1-1-0'`；
-4. `SHChangeNotify(SHCNE_ASSOCCHANGED)` 让外壳重新取图标；
-5. **断根**：把桌面从 `workspace.json` 里的工作区注册移除（优先走 `workspaceRegistry.delete`）。
+1. 使用 `icacls "<桌面>" /save <备份>` 先备份；
+2. 执行 `icacls "<桌面>" /setintegritylevel '(OI)(CI)Medium'`；
+3. 执行 `icacls "<桌面>" /remove:d '*S-1-1-0'`；
+4. 调用 `SHChangeNotify(SHCNE_ASSOCCHANGED)`，使外壳重新读取图标；
+5. **彻底处理**：将桌面从 `workspace.json` 中的工作区注册移除（优先调用 `workspaceRegistry.delete`）。
 
 ## 验证
 
-重读桌面 SDDL，确认不再含 `S:(ML;;…;;;LW)`；图标应立即恢复。
+重新读取桌面 SDDL，确认不再包含 `S:(ML;;…;;;LW)`；图标应立即恢复。
 
 ## 对应
 
