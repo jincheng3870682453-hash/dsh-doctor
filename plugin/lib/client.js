@@ -28,16 +28,16 @@ window.__ModuleLoader__.load({
 		const zh = {
 			panelLabel: '私人医生',
 			title: 'DSH 私人医生',
-			intro: '点一下修复。只在本机运行，不上传任何数据。',
-			statusChecking: '体检中…',
+			intro: '一键修复已知问题。全程在本机运行，不上传任何数据。',
+			statusChecking: '检查中…',
 			statusHigh: '{count} 个高危',
 			statusMedium: '{count} 条提醒',
-			statusOk: '一切正常',
-			statusEmpty: '尚未体检',
+			statusOk: '运行正常',
+			statusEmpty: '尚未检查',
 			statusUnreadable: '无法读取',
-			scan: '体检',
-			rescan: '重新体检',
-			scanning: '体检中…',
+			scan: '检查',
+			rescan: '重新检查',
+			scanning: '检查中…',
 			fixAll: '一键修复（{count}）',
 			fixAllBusy: '修复中 {done}/{total}',
 			fix: '修复',
@@ -45,23 +45,29 @@ window.__ModuleLoader__.load({
 			metricHigh: '高危',
 			metricMedium: '提醒',
 			metricFixable: '可一键修复',
-			lastScan: '上次体检：{time}',
-			neverScanned: '还没有体检记录',
-			envAfterScan: '跑一次体检后这里会显示本机环境。',
-			initialEmptyTitle: '还没有体检记录',
-			initialEmptyDesc: '点右上角「体检」开始；它只读本机状态，不会改任何东西。',
+			lastScan: '上次检查：{time}',
+			neverScanned: '暂无检查记录',
+			envAfterScan: '执行一次检查后，此处将显示本机环境信息。',
+			initialEmptyTitle: '暂无检查记录',
+			initialEmptyDesc: '点击右上角「检查」开始。该过程只读取本机状态，不会修改任何内容。',
 			minutesAgo: '{count} 分钟前',
-			summaryClean: '没有发现问题。桌面、工作区、profile、会话和崩溃日志都正常。',
-			findingsTitle: '待处理',
+			summaryClean: '未发现异常。桌面目录、工作区、profile、会话与崩溃日志状态正常。',
+			findingsTitle: '需要处理',
+			infoTitle: '提示',
+			infoHint: '该项无法自动修复，可复制信息或生成求助报告。',
+			copyInfo: '复制信息',
+			ariaCopyItem: '复制问题信息：{name}',
+			reportForItem: '求助报告',
+			summaryInfoOnly: '无高危或提醒，{count} 条提示',
 			findingsCount: '{count} 项',
-			findingsEmptyTitle: '没有发现问题',
-			findingsEmptyDesc: '桌面 ACL、工作区注册、profile 宿主包、会话、崩溃日志都正常。平时它不会打扰你。',
+			findingsEmptyTitle: '未发现异常',
+			findingsEmptyDesc: '桌面目录、工作区、profile、会话与崩溃日志均未发现异常。',
 			expand: '展开',
 			collapse: '收起',
 			historyTitle: '修复录',
 			historyCount: '{count} 条',
 			historyLast: '最近一次 {time}',
-			historyEmpty: '还没有修复记录。修过一次之后，这里会留下结果和备份位置。',
+			historyEmpty: '暂无修复记录。执行修复后，此处将显示结果与备份位置。',
 			historyOk: '成功',
 			historyFail: '失败',
 			historyFailCount: '{count} 条失败',
@@ -69,17 +75,17 @@ window.__ModuleLoader__.load({
 			lastFixTitle: '最近一次修复',
 			copyPath: '复制路径',
 			viewHistory: '查看修复录',
-			rescueConfirm: '确认起网页版',
+			rescueConfirm: '确认启动网页版',
 			cancel: '取消',
 			rescueArmedHint: '还有 {count} 个可一键修好的问题，建议先修复。确认要现在开网页版吗？',
 			ariaFixItem: '修复：{name}',
 			fixCancel: '取消一键修复',
 			fixCancelling: '取消中…',
-			toastFixCanceled: '已取消后续修复（已完成的不回滚）。',
+			toastFixCanceled: '已取消后续修复；已完成项不会回滚。',
 			errorTimeout: '本地服务响应超时，请稍后重试；连续超时可以重启 DSH。',
 			listSeparator: '、',
 			toolsTitle: '工具',
-			toolsDesc: '检查更新、生成求助报告、应急入口。',
+			toolsDesc: '版本更新、求助报告与网页版实例入口。',
 			checkUpdate: '检查更新',
 			checkingUpdate: '检查中…',
 			updateAvailable: '发现新版本 {version}',
@@ -89,11 +95,11 @@ window.__ModuleLoader__.load({
 			report: '生成求助报告',
 			reportBusy: '生成中…',
 			reportTitle: '求助报告',
-			reportDesc: '里面带提示词约束，直接发给任何 AI 都行；不想留档就不用保存。',
+			reportDesc: '报告内含提问模板，可直接发送给 AI 或人工排查；无需留档时可不保存。',
 			copy: '复制',
 			saveDesktop: '保存到桌面',
 			close: '收起',
-			rescue: '起网页版',
+			rescue: '启动网页版',
 			rescueBusy: '启动中…',
 			diffReport: '环境差异报告',
 			testNotify: '测试通知',
@@ -105,15 +111,15 @@ window.__ModuleLoader__.load({
 			envPacks: '检查包',
 			envPacksNone: '无',
 			footer: '只修改已知问题；每次修复先备份、改完复检，不动安装目录。',
-			errorLoad: '读不到本机状态：{message}',
+			errorLoad: '无法读取本机状态：{message}',
 			retry: '重试',
-			toastScanOk: '体检完成：一切正常',
-			toastScanOkMedium: '体检完成：无高危，{count} 条提醒',
-			toastScanHigh: '体检完成：{count} 个高危问题等你处理',
-			toastFixAll: '一键修复：成功 {ok} 个，失败 {failed} 个',
+			toastScanOk: '检查完成：未发现异常',
+			toastScanOkMedium: '检查完成：无高危问题，{count} 条提醒',
+			toastScanHigh: '检查完成：{count} 个高危问题需要处理',
+			toastFixAll: '一键修复：成功 {ok} 项，失败 {failed} 项',
 			toastCopyOk: '报告已复制到剪贴板，直接粘贴给 DSH 就行。',
 			toastCopyFail: '复制失败：请手动选中报告文本复制。',
-			toastReportOk: '报告已生成：点「复制」直接发给 DSH，或「保存到桌面」留档；不保存也行。',
+			toastReportOk: '报告已生成。可复制后发送，或保存到桌面；无需留档时可不保存。',
 			toastReportFail: '生成报告失败：{message}',
 			toastSaveFail: '保存失败：{message}',
 			toastDiffFail: '生成差异报告失败：{message}',
@@ -123,13 +129,13 @@ window.__ModuleLoader__.load({
 			toastUpdateNone: '已是最新版本 {current}。',
 			toastUpdateFound: '发现新版本 {latest}（当前 {current}），点「打开下载页」去更新。',
 			toastUpdateFail: '检查更新失败：{message}',
-			toastRescueArmed: '还有 {count} 个能一键修好的问题。建议先点「一键修复」；确实要现在开网页版，就到「工具」里点「确认起网页版」。',
-			toastRescueFail: '逃生请求失败：{message}',
+			toastRescueArmed: '仍有 {count} 项可自动修复。建议先执行「一键修复」；如需立即启动网页版，请在「工具」中确认。',
+			toastRescueFail: '网页版启动失败：{message}',
 			toastFixRequestFail: '修复请求失败：{message}',
 			ariaExpandSection: '展开{name}',
 			ariaCollapseSection: '收起{name}',
 			ariaFixAll: '一键修复全部可修项',
-			ariaRescan: '重新体检',
+			ariaRescan: '重新检查',
 			dayToday: '今天',
 			dayYesterday: '昨天',
 			levelHigh: '高危',
@@ -146,7 +152,7 @@ window.__ModuleLoader__.load({
 			fixPermissionTooBroad: '权限过宽',
 			fixReapZombies: '清理僵尸进程',
 			fixRefreshShell: '刷新外壳图标',
-			fixRescueWeb: '起网页版',
+			fixRescueWeb: '启动网页版',
 			fixAutoDesktopLabel: '自动修桌面标签',
 			fixAutoProfileHostDup: '自动隔离宿主包',
 		}
@@ -158,8 +164,8 @@ window.__ModuleLoader__.load({
 			statusChecking: 'Checking…',
 			statusHigh: '{count} critical',
 			statusMedium: '{count} warnings',
-			statusOk: 'All clear',
-			statusEmpty: 'Not checked yet',
+			statusOk: 'Normal',
+			statusEmpty: 'Not checked',
 			statusUnreadable: 'Unavailable',
 			scan: 'Check',
 			rescan: 'Check again',
@@ -171,23 +177,29 @@ window.__ModuleLoader__.load({
 			metricHigh: 'Critical',
 			metricMedium: 'Warnings',
 			metricFixable: 'Fixable',
-			lastScan: 'Last check: {time}',
-			neverScanned: 'No check yet',
+			lastScan: 'Last checked: {time}',
+			neverScanned: 'No checks yet',
 			envAfterScan: 'Run a check once to see the local environment here.',
-			initialEmptyTitle: 'No check yet',
-			initialEmptyDesc: 'Use "Check" above to start. It only reads local state and changes nothing.',
+			initialEmptyTitle: 'No checks yet',
+			initialEmptyDesc: 'Use "Check" above. It only reads local state and changes nothing.',
 			minutesAgo: '{count} min ago',
-			summaryClean: 'Nothing found. Desktop, workspaces, profiles, sessions and crash logs all look fine.',
+			summaryClean: 'No issues found. Desktop, workspaces, profiles, sessions and crash logs are all normal.',
 			findingsTitle: 'Needs attention',
+			infoTitle: 'Notes',
+			infoHint: 'These items cannot be fixed automatically. Copy the details or generate a support report.',
+			copyInfo: 'Copy details',
+			ariaCopyItem: 'Copy details: {name}',
+			reportForItem: 'Support report',
+			summaryInfoOnly: 'No critical issues or warnings; {count} note(s).',
 			findingsCount: '{count}',
-			findingsEmptyTitle: 'Nothing found',
+			findingsEmptyTitle: 'No issues found',
 			findingsEmptyDesc: 'Desktop ACL, workspace registry, profile host packages, sessions and crash logs all look fine. It stays quiet by default.',
 			expand: 'Expand',
 			collapse: 'Collapse',
 			historyTitle: 'Repair log',
 			historyCount: '{count}',
 			historyLast: 'last {time}',
-			historyEmpty: 'No repairs yet. After the first repair this keeps the result and the backup location.',
+			historyEmpty: 'No repairs yet. Results and backup locations will appear here after the first repair.',
 			historyOk: 'OK',
 			historyFail: 'Failed',
 			historyFailCount: '{count} failed',
@@ -205,7 +217,7 @@ window.__ModuleLoader__.load({
 			errorTimeout: 'The local service timed out. Try again; if it keeps happening, restart DSH.',
 			listSeparator: ', ',
 			toolsTitle: 'Tools',
-			toolsDesc: 'Update check, support report, and emergency entries.',
+			toolsDesc: 'Version updates, support report and web-instance entry points.',
 			checkUpdate: 'Check update',
 			checkingUpdate: 'Checking…',
 			updateAvailable: 'New version {version}',
@@ -215,7 +227,7 @@ window.__ModuleLoader__.load({
 			report: 'Support report',
 			reportBusy: 'Generating…',
 			reportTitle: 'Support report',
-			reportDesc: 'It carries prompt constraints; paste it into any AI. Save it only if you want a copy.',
+			reportDesc: 'The report contains a prompt template for AI or manual triage. Keep a copy only if needed.',
 			copy: 'Copy',
 			saveDesktop: 'Save to desktop',
 			close: 'Close',
@@ -231,12 +243,12 @@ window.__ModuleLoader__.load({
 			envPacks: 'Check packs',
 			envPacksNone: 'none',
 			footer: 'Only known issues are touched; every repair backs up first, verifies after, and never edits the install directory.',
-			errorLoad: 'Cannot read local state: {message}',
+			errorLoad: 'Unable to read local state: {message}',
 			retry: 'Retry',
-			toastScanOk: 'Check finished: all clear',
+			toastScanOk: 'Check finished: no issues found',
 			toastScanOkMedium: 'Check finished: no critical issues, {count} warnings',
 			toastScanHigh: 'Check finished: {count} critical issues need attention',
-			toastFixAll: 'Fixed {ok}, failed {failed}',
+			toastFixAll: 'Repaired {ok}, failed {failed}',
 			toastCopyOk: 'Report copied. Paste it straight into DSH.',
 			toastCopyFail: 'Copy failed. Select the report text and copy it manually.',
 			toastReportOk: 'Report ready: copy it for DSH, or save it to the desktop. Saving is optional.',
@@ -385,7 +397,7 @@ window.__ModuleLoader__.load({
   text-decoration-color:color-mix(in srgb,var(--dsw-alias-label-secondary) 50%,transparent);text-underline-offset:2px}
 .dshdr-rowpath{margin-top:2px;font-family:ui-monospace,Consolas,monospace;font-size:11px;line-height:17px;
   color:var(--dsw-alias-label-tertiary);overflow-wrap:anywhere}
-.dshdr-rowaction{flex:none;display:flex;align-items:center;gap:8px;padding-top:1px}
+.dshdr-rowaction{flex:none;display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:6px;padding-top:1px;max-width:100%}
 /* 折叠区块 */
 .dshdr-disc{display:flex;align-items:center;gap:8px;width:calc(100% + 16px);margin:0 -8px;
   padding:6px 8px;box-sizing:border-box;border:0;border-radius:var(--dsw-radius-md,8px);
@@ -1050,6 +1062,21 @@ window.__ModuleLoader__.load({
 				} catch (reason) { showToast(false, t('toastCopyFail')) }
 			}
 
+			const onCopyFinding = (item) => {
+				const parts = [String(item.title)]
+				if (item.detail !== undefined && item.detail !== null && String(item.detail).length > 0) parts.push(String(item.detail))
+				if (item.path !== undefined && item.path !== null && String(item.path).length > 0) parts.push('路径：' + String(item.path))
+				const text = parts.join('\n')
+				try {
+					navigator.clipboard.writeText(text).then(() => showToast(true, t('copyInfo') + '  ' + String(item.title), 'copy'), () => showToast(false, t('toastCopyFail')))
+				} catch (reason) { showToast(false, t('toastCopyFail')) }
+			}
+
+			const onReportForItem = () => {
+				setOpenSections((previous) => ({ ...previous, tools: true }))
+				onReport()
+			}
+
 			const openHistory = () => {
 				setOpenSections((previous) => ({ ...previous, history: true }))
 				const node = historyRef.current
@@ -1071,6 +1098,7 @@ window.__ModuleLoader__.load({
 			const all = status !== null ? cleanList(status.findings) : []
 			const findings = all.slice().sort((left, right) => severityRank(left.severity) - severityRank(right.severity))
 			const counts = summarize(findings)
+			const noticeCount = findings.length - counts.high - counts.medium
 			const env = status !== null && status.environment !== undefined ? status.environment : null
 			const fixableIds = []
 			for (const item of findings) {
@@ -1088,25 +1116,55 @@ window.__ModuleLoader__.load({
 				return h(Tag, { className: 'dshdr-tag dshdr-tag-ok', text: t('statusOk') })
 			})()
 
-			const rows = findings.map((item, index) => {
-				const key = String(item.id) + '-' + index
+			const renderRows = (list, prefix) => list.map((item, index) => {
+				const key = prefix + '-' + String(item.id) + '-' + index
 				const detail = item.detail !== undefined && item.detail !== null ? String(item.detail) : ''
 				const long = detail.length > 110
 				const opened = expanded[key] === true
+				const fixable = typeof item.fixId === 'string' && item.fixId.length > 0
+				const rescueItem = String(item.id) === 'rescue-instance-dead'
+				const actions = []
+				if (fixable && fixAll === null) {
+					actions.push(h('button', {
+						key: 'fix',
+						type: 'button',
+						className: 'dshdr-btn dshdr-btn-sm',
+						disabled: busy,
+						'aria-label': t('ariaFixItem', { name: String(item.title) }),
+						onClick: () => onFix(item.fixId),
+					}, pending === item.fixId ? t('fixing') : t('fix')))
+				}
+				if (!fixable) {
+					if (rescueItem) {
+						actions.push(h('button', {
+							key: 'rescue',
+							type: 'button',
+							className: 'dshdr-btn dshdr-btn-sm',
+							disabled: busy,
+							onClick: onRescue,
+						}, rescuing ? t('rescueBusy') : t('rescue')))
+					}
+					actions.push(h('button', {
+						key: 'copy',
+						type: 'button',
+						className: 'dshdr-btn dshdr-btn-sm',
+						'aria-label': t('ariaCopyItem', { name: String(item.title) }),
+						onClick: () => onCopyFinding(item),
+					}, t('copyInfo')))
+					actions.push(h('button', {
+						key: 'report',
+						type: 'button',
+						className: 'dshdr-btn dshdr-btn-sm dshdr-btn-ghost',
+						onClick: onReportForItem,
+					}, t('reportForItem')))
+				}
 				return h('li', { key, className: 'dshdr-row' },
 					h('div', { className: 'dshdr-rowmain' },
 						h('div', { className: 'dshdr-rowtop' },
 							h(Tag, { className: severityTagClass(item.severity), text: item.severity === 'high' ? t('levelHigh') : item.severity === 'medium' ? t('levelMedium') : t('levelLow') }),
 							h('span', { className: 'dshdr-rowtitle' }, String(item.title)),
-							item.fixId !== undefined && item.fixId !== null && fixAll === null
-								? h('span', { className: 'dshdr-rowaction', style: { marginLeft: 'auto' } },
-									h('button', {
-										type: 'button',
-										className: 'dshdr-btn dshdr-btn-sm',
-										disabled: busy,
-										'aria-label': t('ariaFixItem', { name: String(item.title) }),
-										onClick: () => onFix(item.fixId),
-									}, pending === item.fixId ? t('fixing') : t('fix')))
+							actions.length > 0
+								? h('span', { className: 'dshdr-rowaction', style: { marginLeft: 'auto' } }, actions)
 								: null),
 						detail.length > 0
 							? h('p', { className: 'dshdr-rowdetail', 'data-open': opened ? '' : undefined }, detail)
@@ -1118,6 +1176,11 @@ window.__ModuleLoader__.load({
 							? h('div', { className: 'dshdr-rowpath', title: String(item.path) }, String(item.path))
 							: null))
 			})
+
+			const attention = findings.filter(item => item.severity === 'high' || item.severity === 'medium')
+			const notices = findings.filter(item => item.severity !== 'high' && item.severity !== 'medium')
+			const attentionRows = renderRows(attention, 'attention')
+			const noticeRows = renderRows(notices, 'notice')
 			// 修复录：按天分组；服务器已按最新在前返回。
 			const historyNodes = []
 			let lastDay = null
@@ -1244,7 +1307,9 @@ window.__ModuleLoader__.load({
 									h('div', { className: 'dshdr-metric' }, h('b', null, String(fixableCount)), h('span', null, t('metricFixable'))),
 									h('div', { className: 'dshdr-summary-note' },
 										h('span', null, scannedAt !== null ? t('lastScan', { time: new Date(scannedAt).toLocaleString() }) : t('neverScanned')),
-										counts.high === 0 && counts.medium === 0 ? h('span', null, t('summaryClean')) : null))
+										counts.high === 0 && counts.medium === 0
+											? h('span', null, findings.length === 0 ? t('summaryClean') : t('summaryInfoOnly', { count: findings.length }))
+											: null))
 								: null,
 
 							lastFix !== null
@@ -1281,15 +1346,24 @@ window.__ModuleLoader__.load({
 									h('p', { className: 'dshdr-emptydesc' }, t('findingsEmptyDesc')))
 								: null,
 
-							findings.length > 0
+							attention.length > 0
 								? h('section', { className: 'dshdr-group', 'aria-label': t('findingsTitle') },
 									h('div', { className: 'dshdr-grouphead' },
 										h('h2', { className: 'dshdr-grouptitle' }, t('findingsTitle')),
-										h('span', { className: 'dshdr-groupmeta' }, t('findingsCount', { count: findings.length }))),
-									h('ul', { className: 'dshdr-list' }, rows))
+										h('span', { className: 'dshdr-groupmeta' }, t('findingsCount', { count: attention.length }))),
+									h('ul', { className: 'dshdr-list' }, attentionRows))
 								: null,
 
-							h(Disclosure, {
+							notices.length > 0
+								? h('section', { className: 'dshdr-group', 'aria-label': t('infoTitle') },
+									h('div', { className: 'dshdr-grouphead' },
+										h('h2', { className: 'dshdr-grouptitle' }, t('infoTitle')),
+										h('span', { className: 'dshdr-groupmeta' }, t('findingsCount', { count: notices.length }))),
+									h('ul', { className: 'dshdr-list' }, noticeRows),
+									h('div', { className: 'dshdr-emptydesc' }, t('infoHint')))
+								: null,
+
+														h(Disclosure, {
 								t,
 								title: t('historyTitle'),
 								nodeRef: historyRef,

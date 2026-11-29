@@ -267,8 +267,8 @@ function checkDesktopAcl() {
 			const mode = statSync(desktop).mode
 			if ((mode & 0o002) !== 0) {
 				findings.push(finding('desktop-world-writable', 'medium',
-					'桌面目录是 world-writable',
-					'任何本机账户都能改写桌面内容，属于权限过宽。建议用 chmod o-w 收紧。',
+					'桌面目录权限过宽（world-writable）',
+					'桌面目录对任意本机账户开放写权限，其他账户可修改桌面内容。建议使用 `chmod o-w` 移除该权限。',
 					desktop, null))
 			}
 		} catch (error) { /* ignore */ }
@@ -278,21 +278,21 @@ function checkDesktopAcl() {
 	if (sddl.length === 0) {
 		// 读不到 ≠ 干净：静默漏报比误报更危险（PS 版一直有这条，这里对齐）。
 		findings.push(finding('desktop-acl-unreadable', 'medium',
-			'桌面 ACL 读不到，无法判断完整性标签',
-			'引擎和 PowerShell 都没拿到桌面的 SDDL。可能是权限或系统策略问题；修图标前先解决读取。',
+			'桌面目录 ACL 不可读，完整性标签状态未知',
+			'引擎与 PowerShell 均未能读取桌面目录的 SDDL，可能由权限或系统策略导致。请先解决读取问题，再处理图标显示异常。',
 			desktop, null))
 		return findings
 	}
 	if (LOW_LABEL_PATTERN.test(sddl)) {
 		findings.push(finding('desktop-low-label', 'high',
-			'桌面被打了 Low 完整性标签（图标会变白）',
-			'沙箱授写权限的副产物。Explorer 在低完整性目录里取不到图标，所以删缓存没用。修复会改回 Medium，能力 ACE 保留，写入不受影响。',
+			'桌面目录完整性标签为 Low',
+			'该标签由沙箱授予写权限时写入。资源管理器可能无法加载该目录中的图标，清理图标缓存无效。使用「修复」可恢复为 Medium；能力 ACE 保留，写入不受影响。',
 			desktop, 'desktop-label'))
 	}
 	if (/\(D;[^)]*;;;WD\)/.test(sddl)) {
 		findings.push(finding('desktop-everyone-deny', 'medium',
-			'桌面上留着 Everyone 的删除拒绝项',
-			'沙箱授权时盖上的，DSH 从不回收。不影响图标渲染，但会挡住正常清理。',
+			'桌面目录存在 Everyone 删除拒绝项',
+			'该拒绝项由沙箱授权时写入，DSH 不会自动回收。它不影响图标显示，但会阻止对桌面内容的正常清理。使用「修复」可将其移除。',
 			desktop, 'desktop-label'))
 	}
 	return findings
@@ -307,16 +307,16 @@ function checkWorkspaces() {
 			const title = typeof workspace.title === 'string' && workspace.title.length > 0 ? workspace.title : workspace.path
 			findings.push(finding('workspace-missing', 'high',
 				'工作区目录不存在：' + title,
-				'注册表里的 `' + workspace.path + '` 已经不在了。这个工作区下的会话一运行就会报 '
-					+ '`working-directory: directory does not exist`（本轮运行失败），并不是插件或模型的问题。'
-					+ '一键修复会按原路径把空目录建回来；如果项目是被移动/改名了，请把内容移回原路径，或在工作区里重新指向新目录。',
+				'工作区注册表指向的 `' + workspace.path + '` 已不存在。该工作区下的会话启动时将报 '
+					+ '`working-directory: directory does not exist`，与插件或模型无关。'
+					+ '使用「修复」可按原路径重建空目录；若目录已被移动或重命名，请将内容移回原路径，或重新指向新目录。',
 				workspace.path, 'create-workspace-dir'))
 		}
 	}
 	for (const workspace of riskyWorkspaces()) {
 		findings.push(finding('workspace-risky-path', 'high',
-			'工作区被注册到了「' + workspaceRisk(workspace.path) + '」',
-			'每次给这个工作区授沙箱写权限，DSH 都会重新盖一遍 Low 标签和拒绝项，所以图标变白会反复复发。移出注册表是断根（该工作区下的会话文件仍留在磁盘上）。',
+			'工作区注册在敏感位置：' + workspaceRisk(workspace.path),
+			'DSH 每次为该工作区授予沙箱写权限时，都会重新写入 Low 完整性标签与拒绝项，桌面图标异常因此反复出现。将工作区移出注册表可消除该来源；该工作区下的会话文件仍保留在磁盘上。',
 			workspace.path, 'workspace-entry'))
 	}
 	return findings
@@ -361,9 +361,9 @@ function checkDesktopSessions() {
 		const minutes = newest === 0 ? Infinity : Math.round((Date.now() - newest) / 60000)
 		const active = minutes < 10
 		findings.push(finding('desktop-workspace-session', active ? 'high' : 'low',
-			active ? '有会话正把桌面当工作区（10 分钟内还在写）' : '有会话把桌面当工作区',
-			'它每写一个文件，Explorer 就把整个桌面重画一遍——这就是"所有图标一起闪"。最近写入：'
-			+ (minutes === Infinity ? '未知' : minutes + ' 分钟前') + '。',
+			active ? '有会话正将桌面目录作为工作区（10 分钟内有写入）' : '有会话将桌面目录作为工作区',
+			'该会话每次写入文件，资源管理器都会重绘整个桌面，表现为图标同时闪烁。最近写入：'
+			+ (minutes === Infinity ? '未知' : minutes + ' 分钟前') + '。使用「修复」可将桌面目录从工作区注册表中移除。',
 			full, 'workspace-entry'))
 	}
 	return findings
@@ -420,11 +420,11 @@ function checkProfileEntryLocked() {
 			}
 			if (!locked) continue
 			findings.push(finding('profile-entry-locked', 'high',
-				'插件目录被沙箱锁死：' + name,
-				'`' + entry + '` 连管理员/SYSTEM 都无法读取（Codex/AppContainer 的 bindflt 映射残留）。'
+				'插件目录不可访问：' + name,
+				'`' + entry + '` 无法读取，管理员与 SYSTEM 账户同样受限（Codex/AppContainer 的 bindflt 映射残留）。'
 					+ 'pnpm 安装插件时会报 `EPERM: operation not permitted, open ...\\package.json`，重试无效。'
-					+ '处理：卸载/停用 Codex 沙箱，重启一次，再用管理员运行 takeown/icacls 删除该目录；'
-					+ 'DSH 退出后也可以让医生创建一个开机自动清理任务。',
+					+ '处理方式：停止并卸载 Codex 沙箱后重启，再以管理员权限运行 takeown/icacls 删除该目录；'
+					+ '也可在 DSH 退出后由本工具创建开机自动清理任务。',
 				entry, null))
 		}
 	}
@@ -437,8 +437,8 @@ function checkProfileHostDuplicates() {
 		const hostPackages = hostPackagesIn(dir)
 		if (hostPackages.length === 0) continue
 		findings.push(finding('profile-host-duplicate', 'high',
-			'profile 里出现了宿主包副本：' + hostPackages.join(', '),
-			'同一个进程里两份 dsh-tools 会造出两个 Symbol（reading \'prepare\'）；旧版本副本则报 is incompatible with dsh。修复只会把这几份副本单独挪走，不动同目录下的合法插件。',
+			'profile 中存在宿主包副本：' + hostPackages.join(', '),
+			'同一进程内存在两份 `dsh-tools` 时会产生重复 Symbol（reading \'prepare\'）；旧版本副本会报 is incompatible with dsh。使用「修复」会将这些副本单独移出，不影响同目录下的合法插件。',
 			dir, 'profile-host-dup'))
 	}
 	return findings
@@ -465,7 +465,7 @@ function checkCrashLogs() {
 	const days = newest === 0 ? Infinity : Math.round((Date.now() - newest) / 86400000)
 	findings.push(finding('desktop-crash-logs', days <= 7 ? 'medium' : 'low',
 		'检测到桌面端崩溃日志：' + files.length + ' 个',
-		'最近一次在 ' + (newest === 0 ? '未知' : new Date(newest).toLocaleString()) + '。renderer 崩溃往往不带栈，只能靠时间关联。',
+		'最近一次记录时间：' + (newest === 0 ? '未知' : new Date(newest).toLocaleString()) + '。renderer 崩溃通常不包含堆栈信息，只能通过时间关联分析。',
 		logDir, null))
 	return findings
 }
@@ -493,11 +493,11 @@ function checkPluginBootFailure() {
 			if (!seen.has(key)) {
 				seen.add(key)
 				findings.push(finding('plugin-service-pending', 'high',
-					'插件在等一个不存在的服务：' + pluginName + ' → ' + serviceName,
-					'启动日志：`' + pluginName + '` 一直 pending，等待服务 `' + serviceName + '`，但没有任何已启用的插件提供它。'
-						+ '通常是提供该服务的插件被卸载/禁用/误删了（比如 betterSidebar 这类共享服务）。'
-						+ '处理：装回/启用提供 `' + serviceName + '` 的插件；或在启动失败对话框点「禁用第三方插件、备份 profile patch 并重启」，'
-						+ '再禁用/移除 `' + pluginName + '`。崩溃日志：' + name,
+					'插件等待的服务不存在：' + pluginName + ' → ' + serviceName,
+					'启动日志显示 `' + pluginName + '` 持续处于 pending 状态，等待服务 `' + serviceName + '`，但没有已启用的插件提供该服务。'
+						+ '通常由提供该服务的插件被卸载、禁用或误删导致（例如 betterSidebar 等共享服务）。'
+						+ '处理方式：重新安装或启用提供 `' + serviceName + '` 的插件；或在启动失败对话框中选择「禁用第三方插件、备份 profile patch 并重启」，'
+						+ '再禁用或移除 `' + pluginName + '`。崩溃日志：' + name,
 					join(logDir, name), null))
 			}
 			continue
@@ -510,9 +510,9 @@ function checkPluginBootFailure() {
 				seen.add('boot|' + pluginName)
 				findings.push(finding('plugin-boot-failure', 'medium',
 					'插件启动失败：' + pluginName,
-					'崩溃日志显示 `' + pluginName + '` 在启动阶段 import 失败，宿主因此没起来。'
-						+ '常见原因：插件刚自更新/自重载（文件正被替换）、或与当前 DSH 版本不兼容。'
-						+ '先重启一次；如果反复出现，就禁用/更新这个插件。崩溃日志：' + name,
+					'崩溃日志显示 `' + pluginName + '` 在启动阶段 import 失败，DSH 宿主未能启动。'
+						+ '常见原因为插件正在自更新或重载（文件被替换），或与当前 DSH 版本不兼容。'
+						+ '建议先重启一次；若持续出现，请禁用或更新该插件。崩溃日志：' + name,
 					join(logDir, name), null))
 			}
 			continue
@@ -530,10 +530,10 @@ function checkPluginBootFailure() {
 		if (seen.has(key)) continue
 		seen.add(key)
 		findings.push(finding('plugin-boot-failure', 'high',
-			'第三方插件在启动时崩溃：' + error[2].slice(0, 80),
-			'`' + filePath + '` 在模块加载阶段抛出 `' + error[1] + ': ' + error[2] + '`，DSH 宿主直接起不来。'
-				+ '这是插件代码的问题，不是 DSH 本体：ESM 是严格模式，引用未声明的变量（比如漏写 `const server = …`）就会这样。'
-				+ '处理：在启动失败对话框点「禁用第三方插件、备份 profile patch 并重启」；再到该插件目录修掉/更新/移除它。'
+			'第三方插件启动时崩溃：' + error[2].slice(0, 80),
+			'`' + filePath + '` 在模块加载阶段抛出 `' + error[1] + ': ' + error[2] + '`，导致 DSH 宿主无法启动。'
+				+ '该问题属于插件代码，与 DSH 本体无关：ESM 为严格模式，引用未声明的变量（例如缺少 `const server = …`）即会触发。'
+				+ '处理方式：在启动失败对话框中选择「禁用第三方插件、备份 profile patch 并重启」，再修复、更新或移除该插件。'
 				+ '崩溃日志：' + name,
 			join(logDir, name), null))
 	}
@@ -583,8 +583,8 @@ function checkLegacySessions() {
 			if (text === null) continue
 			if (!pattern.test(text)) continue
 			findings.push(finding('session-legacy-kind', 'high',
-				'老会话里有 v4 拒收的 source.kind = "plugin" 写法',
-				'打开这个会话时迁移会失败，整轮报 "format v4 message requires a producer-owned source kind"。改写会话文件风险高，v1 只报告不自动改。',
+				'旧会话包含 v4 不接受的 source.kind = "plugin"',
+				'打开该会话时迁移将失败，并报 `format v4 message requires a producer-owned source kind`。改写会话文件风险较高，当前版本仅报告，不自动修改。',
 				full, null))
 			break
 		}
@@ -605,13 +605,13 @@ function checkCredentials() {
 		const match = head.match(/^\s*version\s*:\s*['"]?([\w.-]+)['"]?\s*$/m)
 		if (match === null) {
 			findings.push(finding('credentials-no-version', 'medium',
-				'credentials 文件缺少 version 字段',
-				'host 启动时按 version 选择解析器；缺字段可能直接起不来。文件：' + file,
+				'凭据文件缺少 version 字段',
+				'DSH 启动时依据 version 字段选择凭据解析器；缺少该字段可能导致启动失败。文件：' + file,
 				file, null))
 		} else if (match[1] !== '1') {
 			findings.push(finding('credentials-version', 'low',
-				'credentials 版本是 ' + match[1] + '（本机已知可用是 1）',
-				'版本不符时 host 可能报 "declares version ... ; this build reads version 1"。',
+				'凭据文件版本为 ' + match[1] + '（当前可用版本为 1）',
+				'版本不一致时 DSH 可能报 `declares version ... ; this build reads version 1` 并拒绝加载该文件。',
 				file, null))
 		}
 	}
@@ -668,26 +668,26 @@ function checkCredentialRecords() {
 		: (parsed.records.length >= 15 || byteSize > 80 * 1024 ? 'medium' : null)
 	if (severity !== null) {
 		findings.push(finding('credential-record-bloat', severity,
-			'登录凭据记录在累积：' + parsed.records.length + ' 条' + (duplicates.length > 0 ? '（含重复 key）' : ''),
-			`\`${parsed.file}\` 的 records 有 ${parsed.records.length} 条、${byteSize} 字节`
+			'登录凭据记录累积：' + parsed.records.length + ' 条' + (duplicates.length > 0 ? '（含重复 key）' : ''),
+			`\`${parsed.file}\` 的 records 共 ${parsed.records.length} 条、${byteSize} 字节`
 				+ (duplicates.length > 0 ? '，重复 key：' + duplicates.slice(0, 5).join('、') : '')
-				+ '。每次启动/登录如果多存一条 grant，累积到一定数量会让 DSH 启动即失败且难以恢复。'
-				+ '一键修复会先备份、只保留每个 key 的最新一条记录；如果仍打不开，再备份并删除 credentials 后重新登录。',
+				+ '。每次启动或登录可能新增一条 grant，累积到一定数量将导致 DSH 启动失败且难以恢复。'
+				+ '使用「修复」会先备份，仅保留每个 key 的最新一条记录；若仍无法启动，可备份并删除凭据文件后重新登录。',
 			parsed.file, 'compact-credentials'))
 	}
 	// 真正会"永久打不开"的是 Electron cookie 库：每次启动换端口就多一条 host 认证 cookie，
 	// 攒到约 70 条时请求头超过上限（HTTP 431）→ Web authentication failed。
 	if (cookieSize > 64 * 1024) {
 		findings.push(finding('electron-cookie-bloat', 'high',
-			'Electron cookie 库已到危险体积：' + Math.round(cookieSize / 1024) + ' KB',
-			'`' + cookieDb + '` 会随着每次启动累积一条登录 cookie；到约 70 条时请求头超限（431），DSH 报 Web authentication failed 且无法进入。'
-				+ '处理：完全退出 DSH，备份后删除同目录下的 `Cookies` 和 `Cookies-journal`（下次启动会重建），再打开并重新登录。'
-				+ 'EXE 可用：dsh-doctor.exe fix -Id clear-cookies（会先检查 DSH 是否已退出）。',
+			'Electron cookie 库体积过大：' + Math.round(cookieSize / 1024) + ' KB',
+			'`' + cookieDb + '` 会随每次启动累积一条登录 cookie；约 70 条时请求头超出上限（HTTP 431），DSH 报 Web authentication failed 并无法进入。'
+				+ '处理方式：完全退出 DSH，备份后删除同目录下的 `Cookies` 与 `Cookies-journal`（下次启动自动重建），再重新打开并登录。'
+				+ '也可执行 `dsh-doctor.exe fix -Id clear-cookies`（会先检查 DSH 是否已退出）。',
 			cookieDb, null))
 	} else if (cookieSize > 32 * 1024) {
 		findings.push(finding('electron-cookie-bloat', 'medium',
 			'Electron cookie 库偏大：' + Math.round(cookieSize / 1024) + ' KB',
-			'`' + cookieDb + '` 可能在累积每次启动写入的登录 cookie（约 70 条就会 431 打不开）。建议尽快退出 DSH 后清理一次。',
+			'`' + cookieDb + '` 可能在累积每次启动写入的登录 cookie，约 70 条时将触发请求头超限（HTTP 431）而无法进入。建议退出 DSH 后执行一次清理。',
 			cookieDb, null))
 	}
 	return findings
@@ -745,8 +745,8 @@ function checkPatchLayer() {
 		try { size = statSync(patchFile).size } catch (error) { size = -1 }
 		if (size > 2) continue
 		findings.push(finding('patch-layer-missing', 'high',
-			'profile "' + name + '" 的 cordis.patch.yml 是空的或不存在，但有备份',
-			'DSH 崩溃自修复会清空 patch 层（主题、模型 provider、MCP 配置全都没了）。可以从最近一份备份恢复，恢复前会先备份当前状态。',
+			'profile「' + name + '」的 patch 层为空或缺失',
+			'DSH 崩溃自修复会清空 patch 层，主题、模型 provider 与 MCP 配置将全部丢失。可使用「修复」从最近一份备份恢复，恢复前会先备份当前状态。',
 			patchFile, 'restore-patch-layer'))
 	}
 	return findings
@@ -780,9 +780,9 @@ function checkMcpEntries() {
 				if (!existsSync(entry)) {
 					findings.push(finding('mcp-entry-broken', 'high',
 						'MCP server 入口文件不存在：' + entry.split('\\').pop(),
-						'profile「' + name + '」注册了这个 stdio MCP server，但入口文件不存在。'
-							+ '**任何一个 MCP server 加载失败，DSH host 都会直接退出**，桌面端就是「应用无法启动或已意外停止」。'
-							+ '修复：补回该文件，或从 cordis.patch.yml 里移除这一行。',
+						'profile「' + name + '」注册的 stdio MCP server 缺少入口文件。'
+							+ '任一 MCP server 加载失败都会导致 DSH 宿主直接退出，桌面端表现为应用无法启动或已意外停止。'
+							+ '处理方式：补回该文件，或从 cordis.patch.yml 中移除对应行。',
 						entry, null))
 					continue
 				}
@@ -792,8 +792,8 @@ function checkMcpEntries() {
 					const reason = String(check.stderr || '').split(/\r?\n/).filter(item => item.trim().length > 0).slice(-2).join(' ')
 					findings.push(finding('mcp-entry-broken', 'high',
 						'MCP server 入口无法加载：' + entry.split('\\').pop(),
-						'`node --check` 失败：' + (reason || '未知语法错误') + '。'
-							+ 'DSH 启动时只要有一个 MCP server 加载失败，host 就直接退出。修复该文件，或先从 patch 里移除这一行。',
+						'`node --check` 校验失败：' + (reason || '未知语法错误') + '。'
+							+ 'DSH 启动时只要有任一 MCP server 加载失败，宿主就会直接退出。请修复该文件，或先从 patch 中移除对应行。',
 						entry, null))
 				}
 			}
@@ -828,11 +828,11 @@ function checkStaleHomeBackup() {
 			}
 		} catch (error) { /* skip */ }
 		findings.push(finding('stale-home-backup', 'medium',
-			'发现旧 DSH 家目录（可能是改名救急留下的）：' + name,
-			'当前家目录是 `' + home + '`，旁边还有一份 `' + path + '`'
+			'发现旧 DSH 家目录：' + name,
+			'当前家目录为 `' + home + '`，同级目录中还存在 `' + path + '`'
 				+ (sessionCount > 0 ? '（约 ' + sessionCount + ' 个会话目录）' : '')
-				+ '。多半是启动失败时把它改名绕过、让 DSH 新建了一份干净配置。'
-				+ '**先别删**：需要找回会话/插件/设置时从里面拷；确认不要了再清理。',
+				+ '。通常由启动失败时改名旧目录、让 DSH 重建配置导致。'
+				+ '建议先保留：需要恢复会话、插件或设置时可从中复制；确认不再需要后再清理。',
 			path, null))
 	}
 	return findings
@@ -857,8 +857,8 @@ function checkStorageCorrupt() {
 			findings.push(finding('storage-corrupt', 'medium',
 				'存储文件损坏：' + name,
 				'`' + path + '` 不是合法 JSON（' + String(error.message || error).slice(0, 120) + '）。'
-					+ 'DSH 启动/加载相关状态时可能直接失败。修复：先备份这个文件，再删除让它重建；'
-					+ '需要保数据时把文件发出来人工修。',
+					+ 'DSH 启动或加载相关状态时可能失败。处理方式：先备份该文件，再删除使其重建；'
+					+ '需要保留数据时，可将文件提供给人工修复。',
 				path, null))
 		}
 	}
@@ -874,8 +874,8 @@ function checkPathVariable() {
 	const dead = lines.filter(line => !existsSync(line))
 	if (dead.length === 0) return findings
 	findings.push(finding('path-dead-dsh', 'medium',
-		'PATH 里有指向不存在文件的 dsh 命令',
-		'这些条目会让人以为"dsh 没装/版本不对"。删掉或修掉 PATH 里对应目录即可：' + dead.join(' | '),
+		'PATH 中存在失效的 dsh 命令',
+		'PATH 中下列条目指向不存在的文件，可能导致误判 dsh 未安装或版本不正确。请删除或修正对应目录：' + dead.join(' | '),
 		'', null))
 	return findings
 }
@@ -887,8 +887,8 @@ function checkRescueInstance() {
 	if (registry === null || typeof registry.port !== 'number') return findings
 	if (portInUse(registry.port)) return findings
 	findings.push(finding('rescue-instance-dead', 'low',
-		'上次逃生实例已失效（端口 ' + registry.port + '）',
-		'浏览器里指向 127.0.0.1:' + registry.port + ' 的旧标签页会显示 "Failed to fetch" / 读不到插件——那不是数据坏了，是那个 host 已经退出。点一次「起网页版」会复用或重开一个。',
+		'网页版实例已退出（端口 ' + registry.port + '）',
+		'浏览器中指向 127.0.0.1:' + registry.port + ' 的旧标签页将显示 Failed to fetch 或无法读取插件。该现象由网页版实例已退出导致，与数据无关。使用「起网页版」会复用或重新启动实例。',
 		'http://127.0.0.1:' + registry.port + '/', null))
 	return findings
 }
@@ -927,9 +927,9 @@ function checkWorkspaceGrantability() {
 		if (info === null) continue
 		if (info.owner === info.me || info.canChange === true) continue
 		findings.push(finding('workspace-not-grantable', 'high',
-			'DSH 可能无法给这个工作区授权：' + workspace.title,
-			'这个目录的所有者不是你，你的账号也没有「更改权限」（WRITE_DAC）——DSH 在供给沙箱时会拿不到写入能力，'
-				+ '表现为 grantWrite Win32 5 / 一开终端就报错。一键修复会给当前账号补完全控制（先备份 ACL）。',
+			'DSH 可能无法授予该工作区写权限：' + workspace.title,
+			'该目录的所有者不是当前账户，当前账户也没有更改权限（WRITE_DAC），'
+				+ 'DSH 在配置沙箱时无法授予写入能力，表现为 grantWrite Win32 5 或终端启动报错。使用「修复」会为当前账户补充完全控制权限（操作前备份 ACL）。',
 			workspace.path, 'workspace-acl'))
 	}
 	return findings
@@ -957,24 +957,24 @@ function checkWorkspaceLabels() {
 		// 读不到 ≠ 干净：和桌面一样 fail-closed，静默漏报比误报更危险。
 		if (sddl.length === 0) {
 			findings.push(finding('workspace-acl-unreadable', 'medium',
-				'工作区 ACL 读不到，无法判断完整性标签：' + title,
-				'引擎和 PowerShell 都没拿到这个目录的 SDDL。如果它被盖过 Low 标签，会话里编译的程序、安装器都会受影响；先解决读取问题。',
+				'工作区 ACL 不可读，完整性标签状态未知：' + title,
+				'引擎与 PowerShell 均未能读取该目录的 SDDL。若该目录带有 Low 完整性标签，会话中编译的程序与安装器可能受影响。请先解决读取问题。',
 				target, null))
 			continue
 		}
 		if (LOW_LABEL_PATTERN.test(sddl)) {
 			findings.push(finding('workspace-low-label', 'high',
-				'工作区被打了 Low 完整性标签：' + title,
-				'沙箱授写权限时把「向下写」的隔离手段盖在了你自己的项目目录上。Low 标签会让 Windows 把这里当成不可信位置：'
-					+ '会话里编译出的 exe 继承 Low，运行期写文件全部失败；安装器往子目录展开时报拒绝访问；从资源管理器拖文件会弹安全警告。'
-					+ '写入本身不受影响（写靠能力 ACE），一键修复改回 Medium 并保留能力 ACE。'
-					+ '注意：下次 DSH 给这个工作区供给权限时可能重新盖上；反复出现请把工作区移出注册表（workspace-entry）。',
+				'工作区完整性标签为 Low：' + title,
+				'该标签由沙箱授予写权限时写入，Windows 会将该目录视为不可信位置：'
+					+ '会话中编译的程序继承 Low，运行时写文件失败；安装器解压时报拒绝访问；从资源管理器拖入文件会弹出安全警告。'
+					+ '沙箱写入本身不受影响（依赖能力 ACE）。使用「修复」可恢复为 Medium 并保留能力 ACE。'
+					+ '若 DSH 在后续供给权限时重新写入该标签，请将工作区移出注册表（workspace-entry）。',
 				target, 'workspace-label'))
 		}
 		if (/\(D;[^)]*;;;WD\)/.test(sddl)) {
 			findings.push(finding('workspace-everyone-deny', 'medium',
-				'工作区留着 Everyone 的删除拒绝项：' + title,
-				'沙箱授权时盖上的，DSH 从不回收。它挡住子目录的正常清理，安装器展开临时文件时也可能被拒。一键修复会摘掉它，写入能力不受影响。',
+				'工作区存在 Everyone 删除拒绝项：' + title,
+				'该拒绝项由沙箱授权时写入，DSH 不会自动回收。它会阻止子目录的正常清理，安装器展开临时文件时也可能被拒绝。使用「修复」可将其移除，写入能力不受影响。',
 				target, 'workspace-label'))
 		}
 	}
@@ -995,10 +995,10 @@ function checkWorkspaceWritability() {
 		} catch (error) {
 			const message = String(error && error.message ? error.message : error)
 			findings.push(finding('workspace-not-writable', 'high',
-				'工作区写不进去：' + workspace.title,
-				'医生真写了一个临时文件来验证，失败了：' + message
-					+ '。表现就是 DSH 起不来、终端一开就报 grantWrite / EACCES。'
-					+ (isWindows ? '一键修复会给当前账号补上完全控制（先备份 ACL）。' : '请手动检查该目录权限。'),
+				'工作区不可写：' + workspace.title,
+				'写入验证失败：' + message
+					+ '。DSH 可能因此无法启动，终端启动时报 grantWrite 或 EACCES。'
+					+ (isWindows ? '使用「修复」会为当前账户补充完全控制权限（操作前备份 ACL）。' : '请手动检查该目录权限。'),
 				target, isWindows ? 'workspace-acl' : null))
 		} finally {
 			// 无论成败都清理（writeFileSync 抛错时也可能留下半截文件），绝不给用户留垃圾。
@@ -2504,9 +2504,9 @@ function checkBundleIdentityDrift() {
 			if (installed.name !== depName) {
 				findings.push(finding('bundle-identity-drift', 'high',
 					'依赖名与包名不一致：' + depName,
-					'profile「' + profileName + '」的依赖叫 `' + depName + '`，安装包却自称 `' + installed.name + '`。'
-						+ 'DSH 用包名标识客户端模块：名字不一致时，宿主插件照常加载（接口、体检都正常），'
-						+ '但侧边栏图标和面板不会注册。修复：`name:` 与依赖名对齐，重新装一次 bundle。',
+					'profile「' + profileName + '」的依赖名为 `' + depName + '`，安装包声明的名称为 `' + installed.name + '`。'
+						+ 'DSH 以包名标识客户端模块：名称不一致时宿主插件仍可加载（接口与体检正常），'
+						+ '但侧边栏图标与面板不会注册。处理方式：将 `name:` 与依赖名对齐后重新安装 bundle。',
 					packageDir, null))
 				continue
 			}
@@ -2522,9 +2522,9 @@ function checkBundleIdentityDrift() {
 			if (match !== null && match[1] !== depName) {
 				findings.push(finding('bundle-identity-drift', 'high',
 					'客户端模块 id 与包名不一致：' + depName,
-					'`' + clientFile + '` 注册的模块 id 是 `' + match[1] + '`，包名却是 `' + installed.name + '`。'
-						+ '这种不一致在宿主侧看不出来，但浏览器半边会静默失败——侧边栏图标、面板全部消失。'
-						+ '修复：把 id 改成包名，再重新安装 bundle。',
+					'`' + clientFile + '` 注册的模块 id 为 `' + match[1] + '`，包名为 `' + installed.name + '`。'
+						+ '该不一致在宿主侧不可见，但浏览器端会静默失败，导致侧边栏图标与面板不显示。'
+						+ '处理方式：将 id 改为包名后重新安装 bundle。',
 					clientFile, null))
 			}
 		}
@@ -2830,8 +2830,8 @@ function checkBundleVersionSkew() {
 			if (unmet === null) {
 				findings.push(finding('bundle-version-skew', 'low',
 					'插件版本落后：' + depName,
-					'profile「' + profileName + '」里是 `' + version + '`，运行时是 `' + runtime.version + '`。'
-						+ '读不到它的清单，或它声明的范围写法医生不认识，因此无法判断会不会被兼容性守卫拦下——需要手动确认。',
+					'profile「' + profileName + '」中为 `' + version + '`，运行时是 `' + runtime.version + '`。'
+						+ '无法读取该插件的清单，或其声明的版本范围无法解析，因此不能确定是否会被兼容性校验拦截，需要手动确认。',
 					pluginPath, null))
 				continue
 			}
@@ -2842,21 +2842,21 @@ function checkBundleVersionSkew() {
 					: []
 				findings.push(finding('bundle-version-skew', 'low',
 					'插件版本落后但仍兼容：' + depName,
-					'profile「' + profileName + '」里是 `' + version + '`，运行时是 `' + runtime.version + '`。'
+					'profile「' + profileName + '」中为 `' + version + '`，运行时是 `' + runtime.version + '`。'
 						+ (declaredRanges.length === 0
-							? '它没有声明会参与校验的 dsh 依赖，兼容性守卫不会拦它。'
-							: '它声明的范围（' + declaredRanges.join('、') + '）仍满足运行时，兼容性守卫不会拦它。')
-						+ '属于版本落后，不是故障；下次更新插件时顺带升级即可。',
+							? '该插件未声明参与校验的 DSH 依赖，兼容性校验不会拦截。'
+							: '其声明的范围（' + declaredRanges.join('、') + '）仍满足当前运行时，兼容性校验不会拦截。')
+						+ '当前状态属于版本落后，不是故障，可在下次更新插件时一并升级。',
 					pluginPath, null))
 				continue
 			}
 			const requirements = requirementNames.map(name => '`' + name + '` 要求 `' + unmet[name] + '`').join('、')
 			findings.push(finding('bundle-version-skew', 'medium',
-				'插件会被兼容性守卫跳过：' + depName,
-				'profile「' + profileName + '」里是 `' + version + '`，运行时是 `' + runtime.version + '`；'
-					+ requirements + '，已经不满足。'
-					+ 'DSH 加载时会把整个 bundle 层跳过（skippedBundles），它带来的功能全部不在——不是"面板没显示"，是没有加载。'
-					+ '修复：把该插件升级到 `' + runtime.version + '`；或为 `' + depName + '@' + version + '` 授权精确版本豁免（插件管理器 → 版本豁免）。豁免只是绕过检查，跨版本仍可能崩，优先升级。',
+				'插件将被兼容性校验跳过：' + depName,
+				'profile「' + profileName + '」中为 `' + version + '`，运行时是 `' + runtime.version + '`；'
+					+ requirements + '，已不满足。'
+					+ 'DSH 加载时会跳过整个 bundle 层（skippedBundles），该插件提供的功能均不会加载。'
+					+ '处理方式：将插件升级到 `' + runtime.version + '`；或为 `' + depName + '@' + version + '` 授权精确版本豁免（插件管理器 → 版本豁免）。豁免仅绕过检查，跨版本仍可能崩溃，建议优先升级。',
 				pluginPath, null))
 		}
 	}
@@ -2875,8 +2875,8 @@ function checkRuntimeMetadataStale() {
 	if (meta.desktopVersion !== runtime.version) {
 		findings.push(finding('runtime-metadata-stale', 'low',
 			'运行时元数据版本过期',
-			'`runtime.json` 里写的是 `' + String(meta.desktopVersion) + '`，实际桌面端已是 `' + runtime.version + '`。'
-				+ '任何读取 runtime.json 判断版本的工具/插件都会误判。',
+			'`runtime.json` 记录的版本为 `' + String(meta.desktopVersion) + '`，实际桌面端版本为 `' + runtime.version + '`。'
+				+ '任何依据 runtime.json 判断版本的工具或插件都会误判。',
 			runtimeFile, null))
 	}
 	return findings
@@ -2910,13 +2910,13 @@ function checkPermissionTooBroad() {
 	const noApproval = broad.filter(item => item.approval === 'never').length
 	const sample = broad.slice(0, 5).map(item => item.sessionId.replace(/^session-/, '').slice(0, 8)).join('、')
 	findings.push(finding('permission-too-broad', noApproval > 0 ? 'high' : 'medium',
-		'有 ' + broad.length + ' 个会话开着 danger-full-access' + (noApproval > 0 ? '（其中 ' + noApproval + ' 个连审批也关了）' : ''),
-		'这些会话的沙箱是 danger-full-access' + (noApproval > 0 ? '、审批策略 never' : '')
-			+ '——等于把整台机器交给模型，误删文件**不经过回收站、不可撤销**。'
-			+ '涉及会话：' + sample + (broad.length > 5 ? ' 等' : '') + '。'
-			+ '建议：会话里用 `/permission` 切到 `workspace-write` + `ask`；新会话在设置里改默认权限。'
-			+ '点「一键修复」会自动把旧会话（跳过当前会话）改回 `workspace-write` + `ask`，原文件先备份。'
-			+ '已经被删的文件，恢复路径见 docs/recovery.md。',
+		'有 ' + broad.length + ' 个会话启用 danger-full-access' + (noApproval > 0 ? '（其中 ' + noApproval + ' 个关闭审批）' : ''),
+		'这些会话的沙箱模式为 danger-full-access' + (noApproval > 0 ? '、审批策略 never' : '')
+			+ '，模型可对整台机器执行任意操作，误删文件不进入回收站且无法撤销。'
+			+ '涉及会话：' + sample + (broad.length > 5 ? ' 等' : '') + '；'
+			+ '处理方式：在会话中使用 `/permission` 切换至 `workspace-write` 与 `ask`，新会话可在设置中修改默认权限，'
+			+ '「一键修复」会将旧会话（跳过当前会话）改回 `workspace-write` 与 `ask`，修改前备份原文件。'
+			+ '已删除文件的恢复路径见 docs/recovery.md。',
 		cacheFile, 'permission-too-broad'))
 	return findings
 }
@@ -2930,8 +2930,8 @@ function checkZombieProcesses() {
 		if (item.pid === process.pid) continue
 		if (portInUse(item.port)) continue
 		findings.push(finding('zombie-dsh-process', 'medium',
-			'发现僵尸 DSH 进程：PID ' + item.pid + '（端口 ' + item.port + ' 已失效）',
-			'进程还挂着但端口已经没人监听，常见于逃生实例被杀后残留、或被沙箱打断的启动。回收它不会影响正在用的实例。',
+			'检测到僵尸 DSH 进程：PID ' + item.pid + '（端口 ' + item.port + ' 已失效）',
+			'进程仍然存在，但其端口已无监听，常见于网页版实例被终止后的残留，或启动过程被沙箱中断。使用「修复」回收该进程，不会影响正在使用的实例。',
 			'', 'reap-zombies'))
 	}
 	return findings

@@ -97,7 +97,7 @@ Assert-True ($errors.Count -eq 0) ('Combined script syntax error: ' + ($errors -
 $env:DSH_DOCTOR_EXE_ARGS = 'scan'
 $combinedScan = Invoke-Native 'powershell.exe' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $combined, '-EnginePath', $engine)
 Assert-True ($combinedScan.ExitCode -eq 0) ('Concatenated script rejected -EnginePath or failed: ' + $combinedScan.Output)
-Assert-True ($combinedScan.Output.Contains('empty or missing cordis.patch.yml')) 'Concatenated scan missed fixture finding'
+Assert-True ($combinedScan.Output.Contains('patch layer is empty or missing')) 'Concatenated scan missed fixture finding'
 $env:DSH_DOCTOR_EXE_ARGS = 'fix'
 $env:DSH_DOCTOR_EXE_ID = 'not-a-fix'
 $combinedBad = Invoke-Native 'powershell.exe' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $combined, '-EnginePath', $engine)

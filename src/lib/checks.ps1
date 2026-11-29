@@ -19,25 +19,25 @@ function Test-DoctorDesktopIntegrity {
     }
     if ($info.LowLabel) {
         [void]$findings.Add((New-Finding -Id 'desktop-low-label' -Severity 'High' -Path $desktop `
-            -Title 'Desktop carries a Low integrity label: Explorer cannot resolve your icons' `
-            -Detail ('The sandbox grants write access by stamping a Low mandatory label on the workspace root. ' +
-                'When the workspace is the Desktop itself, every shortcut renders as a blank white page. ' +
-                'Removing the label does NOT break sandbox writes: writes are granted by the S-1-4-* capability ACE, ' +
-                'which stays in place.') `
+            -Title 'Desktop integrity label is Low' `
+            -Detail ('The sandbox writes this label when granting write access. ' +
+                'Explorer may then fail to resolve icon images, and clearing the icon cache does not help. ' +
+                'The desktop-label fix restores Medium and keeps the S-1-4-* capability ACE, ' +
+                'so sandbox writes are unaffected.') `
             -Evidence @($info.Sddl) `
             -Fix 'dsh-doctor fix -Id desktop-label'))
     }
     if ($info.EveryoneDeny) {
         [void]$findings.Add((New-Finding -Id 'desktop-everyone-deny' -Severity 'Medium' -Path $desktop `
-            -Title 'Desktop denies Everyone delete-subdirectories-and-files' `
-            -Detail 'Left over from a sandbox grant. It does not break rendering, but it blocks normal cleanup and DSH never removes it.' `
+            -Title 'Desktop has an Everyone deny ACE' `
+            -Detail 'This deny ACE is written during a sandbox grant and is never removed by DSH. Icon rendering is unaffected, but normal cleanup of the Desktop is blocked. The desktop-label fix removes the ACE.' `
             -Evidence @($info.Sddl) `
             -Fix 'dsh-doctor fix -Id desktop-label'))
     }
     if ($info.CapabilityAces.Count -gt 0) {
         [void]$findings.Add((New-Finding -Id 'desktop-capability-ace' -Severity 'Info' -Path $desktop `
             -Title ('Sandbox capability ACE present: ' + ($info.CapabilityAces -join ', ')) `
-            -Detail 'Expected while a workspace is provisioned here. Keep it: removing it breaks sandbox writes.' `
+            -Detail 'Expected while a workspace is provisioned at this path. Do not remove it: sandbox writes depend on this ACE.' `
             -Evidence @($info.Sddl)))
     }
     return $findings.ToArray()
@@ -107,9 +107,9 @@ function Test-DoctorWorkspaceRegistry {
             if ($info.LowLabel) { $labelState = 'Low (icons break here)' } else { $labelState = 'normal' }
         }
         [void]$findings.Add((New-Finding -Id 'workspace-risky-path' -Severity 'High' -Path $entry `
-            -Title ('Workspace registered on ' + $risk) `
-            -Detail ('DSH re-applies the Low integrity label every time this workspace is provisioned, so blank ' +
-                'desktop icons always come back after each manual fix. Point the workspace at a subfolder or ' +
+            -Title ('Workspace location is risky: ' + $risk) `
+            -Detail ('DSH re-applies the Low integrity label and the Everyone deny ACE each time this workspace is provisioned, so ' +
+                'desktop icon failures recur after every manual repair. Register a subfolder or ' +
                 'another drive instead. Current label state: ' + $labelState + '.') `
             -Evidence @('workspace.json -> ' + $entry) `
             -Fix 'dsh-doctor fix -Id workspace-entry'))
@@ -118,10 +118,10 @@ function Test-DoctorWorkspaceRegistry {
     foreach ($entry in $entries) {
         if (Test-Path -LiteralPath $entry) { continue }
         [void]$findings.Add((New-Finding -Id 'workspace-missing' -Severity 'High' -Path $entry `
-            -Title ('Workspace directory missing: ' + $entry) `
-            -Detail ('workspace.json still points at a directory that no longer exists. Sessions in this workspace fail ' +
-                'with "working-directory: directory does not exist" at run time. Recreate the empty directory (fix), or ' +
-                'move the project back / repoint the workspace.') `
+            -Title ('Workspace directory is missing: ' + $entry) `
+            -Detail ('workspace.json still references a directory that no longer exists. Sessions in this workspace fail ' +
+                'at run time with "working-directory: directory does not exist". Use the fix to recreate the empty directory, or ' +
+                'move the project back or repoint the workspace.') `
             -Evidence @('workspace.json -> ' + $entry) `
             -Fix 'dsh-doctor fix -Id create-workspace-dir'))
     }
@@ -142,28 +142,28 @@ function Test-DoctorWorkspaceLabels {
         if (-not $info.Exists) { continue }
         if ($info.Error) {
             [void]$findings.Add((New-Finding -Id 'workspace-acl-unreadable' -Severity 'Medium' -Path $entry `
-                -Title 'Workspace ACL could not be read - integrity label unknown' `
-                -Detail ('The SDDL of this workspace could not be read by the engine or Get-Acl. If it carries a Low ' +
-                    'label, executables compiled inside sessions inherit it and installers fail. Resolve read access first.') `
+                -Title 'Workspace ACL unreadable: label unknown' `
+                -Detail ('The SDDL of this workspace could not be read by the engine or Get-Acl. If the directory carries a Low ' +
+                    'integrity label, executables compiled in sessions inherit it and installers fail. Resolve read access first.') `
                 -Evidence @($info.Error)))
             continue
         }
         if ($info.LowLabel) {
             [void]$findings.Add((New-Finding -Id 'workspace-low-label' -Severity 'High' -Path $entry `
-                -Title 'Workspace carries a Low integrity label' `
-                -Detail ('The sandbox stamped the "write-down" isolation mechanism onto your own project directory. ' +
-                    'Windows treats Low folders as untrusted: executables built in sessions inherit Low and every ' +
-                    'write they make fails; installers report access denied while unpacking; dragging files out ' +
-                    'triggers a security warning. Writes by the sandbox itself are unaffected (capability ACE stays). ' +
-                    'Fix resets the label to Medium. If DSH re-applies it after every provision, remove the workspace ' +
+                -Title 'Workspace integrity label is Low' `
+                -Detail ('The sandbox writes this label when granting write access. Windows then treats the directory as untrusted: ' +
+                    'executables built in sessions inherit Low and their writes fail; installers report access denied while ' +
+                    'unpacking; dragging files from Explorer triggers a security warning. Sandbox writes are unaffected ' +
+                    'because they rely on the capability ACE. The workspace-label fix restores Medium and keeps the ACE; ' +
+                    'if DSH re-applies the label on the next provision, remove the workspace ' +
                     'entry instead (workspace-entry).') `
                 -Evidence @($info.Sddl) `
                 -Fix 'dsh-doctor fix -Id workspace-label'))
         }
         if ($info.EveryoneDeny) {
             [void]$findings.Add((New-Finding -Id 'workspace-everyone-deny' -Severity 'Medium' -Path $entry `
-                -Title 'Workspace denies Everyone delete-subdirectories-and-files' `
-                -Detail 'Left over from a sandbox grant; DSH never removes it. It blocks normal cleanup inside the project and can break installer temp-file expansion.' `
+                -Title 'Workspace has an Everyone deny ACE' `
+                -Detail 'This deny ACE is written during a sandbox grant and is never removed by DSH. It blocks normal cleanup inside the project and can break installer temp-file expansion. The workspace-label fix removes it; sandbox writes are unaffected.' `
                 -Evidence @($info.Sddl) `
                 -Fix 'dsh-doctor fix -Id workspace-label'))
         }
@@ -213,17 +213,17 @@ function Test-DoctorProfileHostDup {
         if ($isLink) {
             [void]$flagged.Add($full)
             [void]$findings.Add((New-Finding -Id 'profile-host-link' -Severity 'Medium' -Path $full `
-                -Title 'Profile @deepseek-ai folder is a reparse point (junction/symlink)' `
-                -Detail 'A linked host-package folder can silently point at a different DSH runtime version. Prefer letting the runtime provide these packages.'))
+                -Title 'Profile host package is a reparse point' `
+                -Detail 'A linked host-package folder can silently resolve to a different DSH runtime version. Prefer host packages provided by the runtime itself.'))
         } elseif ($packages.Count -gt 0) {
             $hostPackages = @($packages | Where-Object { $criticalNames -contains $_ })
             if ($hostPackages.Count -eq 0) { continue }
             [void]$flagged.Add($full)
             [void]$findings.Add((New-Finding -Id 'profile-host-duplicate' -Severity 'High' -Path $full `
-                -Title ('Host package copy inside a profile: ' + ($hostPackages -join ', ')) `
-                -Detail ('Two copies of @deepseek-ai/dsh-tools in one process produce the classic ' +
-                    '"Cannot read properties of undefined (reading ''prepare'')" crash. A plugin that lists ' +
-                    'host packages under dependencies re-creates this copy whenever pnpm installs.') `
+                -Title ('Host package duplicate in profile: ' + ($hostPackages -join ', ')) `
+                -Detail ('Two copies of @deepseek-ai/dsh-tools in one process cause the known ' +
+                    '"Cannot read properties of undefined (reading ''prepare'')" error. A plugin that lists ' +
+                    'host packages under dependencies recreates this copy on every pnpm install. The profile-host-dup fix quarantines only these copies and leaves valid plugins in place.') `
                 -Evidence @($full) `
                 -Fix 'dsh-doctor fix -Id profile-host-dup'))
         }
@@ -289,10 +289,10 @@ function Test-DoctorPluginManifests {
 
     foreach ($offender in $offenders) {
         [void]$findings.Add((New-Finding -Id 'plugin-host-dependency' -Severity 'Medium' -Path $offender.Dir `
-            -Title ('Plugin "' + $offender.Package + '" declares host packages as dependencies') `
-            -Detail ('Declares ' + ($offender.HostDeps -join ', ') + ' under dependencies. pnpm will install a real copy ' +
-                'into the profile, and the next DSH start can crash with "reading ''prepare''". These belong in ' +
-                'peerDependencies (or nowhere: the runtime provides them).') `
+            -Title ('Plugin host dependencies: ' + $offender.Package) `
+            -Detail ('Declares ' + ($offender.HostDeps -join ', ') + ' under dependencies. pnpm installs a real copy ' +
+                'into the profile, and the next DSH start can fail with "reading ''prepare''". These packages belong in ' +
+                'peerDependencies, or should not be declared because the runtime provides them.') `
             -Evidence @($offender.Profile + ' / ' + $offender.Dir) ))
     }
     return $findings.ToArray()
@@ -319,7 +319,7 @@ function Test-DoctorPluginSourceKind {
 
         foreach ($hit in $hits) {
             [void]$findings.Add((New-Finding -Id 'plugin-legacy-source-kind' -Severity 'High' -Path $hit.Path `
-                -Title 'Plugin injects messages with the retired source.kind = "plugin"' `
+                -Title 'Plugin uses retired source.kind "plugin"' `
                 -Detail ('Session format v4 rejects this value, so every turn that injects such a message fails with ' +
                     '"format v4 message requires a producer-owned source kind". Rename it to a producer-owned kind. ' +
                     'Line ' + $hit.LineNumber + ': ' + $hit.Line.Trim()) `
@@ -353,7 +353,7 @@ function Test-DoctorCrashLogs {
     if ($newest.LastWriteTime -gt (Get-Date).AddDays(-7)) { $severity = 'Medium' }
     [void]$findings.Add((New-Finding -Id 'desktop-crash-logs' -Severity $severity -Path $newest.FullName `
         -Title ('Desktop crash logs present: ' + $logs.Count + ' file(s), newest ' + $newest.LastWriteTime.ToString('yyyy-MM-dd HH:mm')) `
-        -Detail ('First line: ' + $firstLine + '  (renderer crashes often carry no stack at all.)') `
+        -Detail ('First line: ' + $firstLine + '  (renderer crashes often carry no stack trace.)') `
         -Evidence @(($logs | ForEach-Object { $_.Name }) ) ))
     return $findings.ToArray()
 }
@@ -400,11 +400,11 @@ function Test-DoctorDesktopSessionActivity {
         if ($active) { $severity = 'High'; $suffix = ' (written within the last 10 minutes)' }
 
         [void]$findings.Add((New-Finding -Id 'desktop-workspace-session' -Severity $severity -Path $dir.FullName `
-            -Title ('DSH session uses the Desktop as its workspace' + $suffix) `
-            -Detail ('Every file this session creates, deletes or renames makes Explorer repaint the entire desktop, ' +
-                'which is exactly the "all desktop icons flicker" symptom. It also re-stamps the Low integrity label, ' +
-                'so icons can turn blank. Last write: ' + $ageText + '. Close that conversation or move its workspace ' +
-                'to a subfolder / another drive.') `
+            -Title ('DSH session uses Desktop as workspace' + $suffix) `
+            -Detail ('Every file this session creates, deletes or renames causes Explorer to repaint the entire Desktop, ' +
+                'producing the icon-flicker symptom. The session also re-applies the Low integrity label, ' +
+                'which can leave icons blank. Last write: ' + $ageText + '; move the workspace ' +
+                'to a subfolder or another drive, or remove the workspace entry.') `
             -Evidence @($dir.Name, ('last write: ' + $ageText)) `
             -Fix 'dsh-doctor fix -Id workspace-entry'))
     }
@@ -546,9 +546,9 @@ function Test-DoctorPluginBootFailure {
             $pendingKey = 'pending|' + $pluginName + '|' + $serviceName
             if (-not $seen.ContainsKey($pendingKey)) {
                 $seen[$pendingKey] = $true
-                $detail = 'Startup log shows ' + $pluginName + ' pending, waiting for service ' + $serviceName +
-                    ', but no enabled plugin provides it. The provider was probably uninstalled, disabled or deleted. ' +
-                    'Install/enable the plugin providing ' + $serviceName + ', or use "disable third-party plugins, back up profile patch and restart" and then disable/remove ' + $pluginName + '.'
+                $detail = 'The startup log shows ' + $pluginName + ' pending while waiting for service ' + $serviceName +
+                    ', but no enabled plugin provides it. The provider was most likely uninstalled, disabled or deleted. ' +
+                    'Reinstall or enable the plugin that provides ' + $serviceName + ', or use "disable third-party plugins, back up profile patch and restart" and then disable or remove ' + $pluginName + '.'
                 [void]$findings.Add((New-Finding -Id 'plugin-service-pending' -Severity 'High' -Path $log.FullName `
                     -Title ('Plugin waits for a missing service: ' + $pluginName + ' -> ' + $serviceName) -Detail $detail))
             }
@@ -560,7 +560,7 @@ function Test-DoctorPluginBootFailure {
             $bootKey = 'boot|' + $pluginName
             if ($seen.ContainsKey($bootKey)) { continue }
             $seen[$bootKey] = $true
-            $detail = 'The startup log shows ' + $pluginName + ' failed to import, so the host did not boot. Usually a self-update race or a version mismatch. Restart once; if it repeats, disable or update that plugin.'
+            $detail = 'The startup log shows ' + $pluginName + ' failed to import, preventing the host from booting. Common causes are a self-update race or a version mismatch. Restart once; if the failure recurs, disable or update the plugin.'
             [void]$findings.Add((New-Finding -Id 'plugin-boot-failure' -Severity 'Medium' -Path $log.FullName -Title ('Plugin failed to start: ' + $pluginName) -Detail $detail))
             continue
         }
@@ -576,9 +576,9 @@ function Test-DoctorPluginBootFailure {
         $message = $errorMatch.Groups[2].Value.Trim()
         [void]$findings.Add((New-Finding -Id 'plugin-boot-failure' -Severity 'High' -Path $log.FullName `
             -Title ('Plugin crashed during startup: ' + $message) `
-            -Detail ('File ' + $filePath + ' threw ' + $errorMatch.Groups[1].Value + ': ' + $message + '. ' +
-                'This is a plugin bug, not DSH itself (ESM is strict mode, so a missing declaration such as const server = ... throws). ' +
-                'Recover: use "disable third-party plugins, back up profile patch and restart" in the startup dialog; then fix, update or remove that plugin.') ))
+            -Detail ('File ' + $filePath + ' threw ' + $errorMatch.Groups[1].Value + ': ' + $message + ' during module loading. ' +
+                'The fault is in the plugin code, not in DSH itself: ESM runs in strict mode, so referencing an undeclared variable (for example a missing const server = ...) throws. ' +
+                'In the startup failure dialog, choose "disable third-party plugins, back up profile patch and restart", then fix, update or remove the plugin.') ))
     }
     return $findings.ToArray()
 }
@@ -592,7 +592,7 @@ function Test-DoctorPermissionTooBroad {
         $cache = Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json
     } catch {
         [void]$findings.Add((New-Finding -Id 'permission-cache-unreadable' -Severity 'Info' -Path $file `
-            -Title 'Session projection cache could not be read' -Detail $_.Exception.Message))
+            -Title 'Session projection cache unreadable' -Detail $_.Exception.Message))
         return $findings.ToArray()
     }
     $tables = Get-JsonProperty -Object $cache -Name 'tables'
@@ -623,8 +623,8 @@ function Test-DoctorPermissionTooBroad {
     $suffix = if ($noApproval -gt 0) { ' and approval never' } else { '' }
     [void]$findings.Add((New-Finding -Id 'permission-too-broad' -Severity $severity -Path $file `
         -Title ('Sessions run with danger-full-access' + $suffix + ': ' + $broad.Count) `
-        -Detail ('danger-full-access hands the whole machine to the model; deletes do not go to the Recycle Bin and cannot be undone. ' +
-            'Switch to workspace-write + ask via /permission. Recovery steps: docs/recovery.md. Sessions: ' + $sample) `
+        -Detail ('danger-full-access grants the model control of the whole machine; deleted files do not go to the Recycle Bin and cannot be recovered. ' +
+            'Switch to workspace-write + ask via /permission; recovery steps are documented in docs/recovery.md. Sessions: ' + $sample) `
         -Evidence @($file)))
     return $findings.ToArray()
 }
@@ -656,9 +656,9 @@ function Test-DoctorMcpEntries {
                 if (-not (Test-Path -LiteralPath $entry)) {
                     [void]$findings.Add((New-Finding -Id 'mcp-entry-broken' -Severity 'High' -Path $entry `
                         -Title ('MCP server entry missing: ' + [System.IO.Path]::GetFileName($entry)) `
-                        -Detail ('Profile ' + $profile.Name + ' registers this stdio MCP server but the entry file does not exist. ' +
-                            'Any MCP server that fails to load makes the host exit; the desktop then shows "application failed to start". ' +
-                            'Fix: restore the file or remove its row from cordis.patch.yml.')))
+                        -Detail ('Profile ' + $profile.Name + ' registers this stdio MCP server, but the entry file does not exist. ' +
+                            'If any MCP server fails to load, the host exits and the desktop reports "application failed to start". ' +
+                            'Restore the file or remove its row from cordis.patch.yml.')))
                     continue
                 }
                 if ($null -ne $node) {
@@ -667,7 +667,7 @@ function Test-DoctorMcpEntries {
                         $reason = (@($check.Output -split "`r?`n") | Where-Object { $_.Trim().Length -gt 0 } | Select-Object -Last 2) -join ' '
                         [void]$findings.Add((New-Finding -Id 'mcp-entry-broken' -Severity 'High' -Path $entry `
                             -Title ('MCP server entry cannot be loaded: ' + [System.IO.Path]::GetFileName($entry)) `
-                            -Detail ('node --check failed: ' + $reason + '. Fix the file or remove its row from cordis.patch.yml.')))
+                            -Detail ('`node --check` failed: ' + $reason + '. Any MCP server that fails to load causes the host to exit. Fix the file or remove its row from cordis.patch.yml.')))
                     }
                 }
             }
@@ -691,8 +691,8 @@ function Test-DoctorStaleHomeBackup {
             -not (Test-Path -LiteralPath (Join-Path $dir.FullName 'storages'))) { continue }
         Write-DoctorStep ('Check stale DSH home: ' + $dir.FullName)
         [void]$findings.Add((New-Finding -Id 'stale-home-backup' -Severity 'Medium' -Path $dir.FullName `
-            -Title ('Old DSH home left over: ' + $dir.Name) `
-            -Detail ('Current home is ' + $homeDir + '; ' + $dir.FullName + ' looks like a renamed old home (a common rescue move when DSH would not start). Keep it: sessions, plugins and settings live there. Copy what you need before deleting.')))
+            -Title ('Old DSH home directory found: ' + $dir.Name) `
+            -Detail ('The current home is ' + $homeDir + '; ' + $dir.FullName + ' appears to be a renamed old home, a common workaround when DSH fails to start. Sessions, plugins and settings are stored there. Keep it and copy required data before deleting.')))
     }
     return $findings.ToArray()
 }
@@ -709,7 +709,7 @@ function Test-DoctorStorageCorrupt {
         } catch {
             [void]$findings.Add((New-Finding -Id 'storage-corrupt' -Severity 'Medium' -Path $file.FullName `
                 -Title ('Corrupt storage file: ' + $file.Name) `
-                -Detail ('Not valid JSON: ' + $_.Exception.Message + '. DSH may fail to start or load state. Back it up, then delete it so it rebuilds.')))
+                -Detail ('Not valid JSON: ' + $_.Exception.Message + '. DSH may fail to start or fail to load state. Back up the file, then delete it so it is rebuilt.')))
         }
     }
     return $findings.ToArray()
@@ -734,11 +734,11 @@ function Test-DoctorCredentialsVersion {
         if (-not $match.Success) {
             [void]$findings.Add((New-Finding -Id 'credentials-no-version' -Severity 'Medium' -Path $file `
                 -Title 'Credentials file has no version field' `
-                -Detail 'The host chooses a credentials parser by version. A missing field can prevent startup.'))
+                -Detail 'The host selects a credentials parser by version. A missing field can prevent startup.'))
         } elseif ($match.Groups[1].Value -ne '1') {
             [void]$findings.Add((New-Finding -Id 'credentials-version' -Severity 'Low' -Path $file `
                 -Title ('Credentials version is ' + $match.Groups[1].Value + '; known working version is 1') `
-                -Detail 'A version mismatch can make the host reject this credentials file at startup.'))
+                -Detail 'A version mismatch may cause the host to reject this credentials file at startup.'))
         }
     }
     return $findings.ToArray()
@@ -759,8 +759,8 @@ function Test-DoctorPatchLayer {
         }
         if ($size -gt 2) { continue }
         [void]$findings.Add((New-Finding -Id 'patch-layer-missing' -Severity 'High' -Path $patchFile `
-            -Title ('Profile ' + $profile.Name + ' has an empty or missing cordis.patch.yml, but a backup exists') `
-            -Detail 'Crash recovery can empty the patch layer, removing plugin, provider and MCP configuration. restore-patch-layer backs up the current state before restoring the newest backup.' `
+            -Title ('Profile ' + $profile.Name + ' patch layer is empty or missing') `
+            -Detail 'Crash recovery can empty the patch layer, removing plugin, provider and MCP configuration. The restore-patch-layer fix backs up the current state before restoring the newest backup.' `
             -Fix 'dsh-doctor fix -Id restore-patch-layer'))
     }
     return $findings.ToArray()
@@ -778,8 +778,8 @@ function Test-DoctorPathVariable {
     }
     if ($dead.Count -eq 0) { return $findings.ToArray() }
     [void]$findings.Add((New-Finding -Id 'path-dead-dsh' -Severity 'Medium' `
-        -Title 'PATH contains dsh commands whose files no longer exist' `
-        -Detail ('Remove or repair the corresponding PATH directories: ' + ($dead -join ' | ')) `
+        -Title 'PATH contains missing dsh commands' `
+        -Detail ('PATH entries below point to missing files, which can cause dsh to appear uninstalled or at the wrong version. Remove or repair the corresponding directories: ' + ($dead -join ' | ')) `
         -Evidence $dead.ToArray()))
     return $findings.ToArray()
 }
@@ -811,9 +811,9 @@ function Test-DoctorCredentialRecords {
     if ($duplicates.Count -gt 0 -or $count -ge 40 -or $size -gt 200KB) { $severity = 'High' }
     elseif ($count -ge 15 -or $size -gt 80KB) { $severity = 'Medium' }
     if ($severity -eq '') { return $findings.ToArray() }
-    $detail = 'records: ' + $count + ' entries, ' + $size + ' bytes'
+    $detail = 'Records: ' + $count + ' entries, ' + $size + ' bytes'
     if ($duplicates.Count -gt 0) { $detail += '; duplicate keys: ' + (($duplicates | Select-Object -First 5) -join ', ') }
-    $detail += '. A login grant appended on every launch can eventually make DSH fail to start. Back up the file and keep only the newest record per key (or delete it and sign in again).'
+    $detail += '. A login grant appended at each launch can accumulate and eventually prevent DSH from starting. Back up the file and keep only the newest record per key, or delete it and sign in again.'
     [void]$findings.Add((New-Finding -Id 'credential-record-bloat' -Severity $severity -Path $file -Title ('Credential records accumulating: ' + $count) -Detail $detail))
     return $findings.ToArray()
 }
@@ -833,8 +833,8 @@ function Test-DoctorProfileLockedEntries {
             catch { if ($_.Exception.Message -match 'denied|拒绝|EPERM|EACCES') { $locked = $true } }
             if (-not $locked) { continue }
             [void]$findings.Add((New-Finding -Id 'profile-entry-locked' -Severity 'High' -Path $entry.FullName `
-                -Title ('Plugin directory locked by sandbox: ' + $entry.Name) `
-                -Detail ('Access denied even for admin/SYSTEM (Codex/AppContainer bindflt residue). pnpm install fails with EPERM opening package.json. Remove Codex sandbox, reboot, then takeown/icacls/rd the directory as admin.')))
+                -Title ('Plugin directory inaccessible: ' + $entry.Name) `
+                -Detail ('The directory is unreadable even for Administrator/SYSTEM (Codex/AppContainer bindflt residue). pnpm install fails with EPERM while opening package.json. Uninstall or stop the Codex sandbox, reboot, then take ownership and remove the directory with takeown/icacls as Administrator.')))
         }
     }
     return $findings.ToArray()
@@ -1051,21 +1051,21 @@ function Test-DoctorBundleVersionSkew {
             if ($null -ne $installedPkg) { $unmet = Get-DoctorUnmetDshRequirements -Manifest $installedPkg -RuntimeVersion $runtimeVersion }
             if ($null -eq $unmet) {
                 [void]$findings.Add((New-Finding -Id 'bundle-version-skew' -Severity 'Low' -Path $profile.FullName `
-                    -Title ('Plugin version behind runtime: ' + $prop.Name) `
-                    -Detail ('Profile "' + $profile.Name + '" has ' + $version + ', the desktop app is ' + $runtimeVersion + '. Its manifest is missing or declares a range this scan cannot evaluate, so compatibility cannot be judged. Check it by hand.')))
+                    -Title ('Plugin version is behind runtime: ' + $prop.Name) `
+                    -Detail ('Profile "' + $profile.Name + '" has ' + $version + ' while the desktop app is ' + $runtimeVersion + '. Its manifest is missing or declares a range that this scan cannot evaluate, so compatibility cannot be determined. Verify it manually.')))
                 continue
             }
             $requirementNames = @($unmet.Keys)
             if ($requirementNames.Count -eq 0) {
                 [void]$findings.Add((New-Finding -Id 'bundle-version-skew' -Severity 'Low' -Path $profile.FullName `
                     -Title ('Plugin version behind but compatible: ' + $prop.Name) `
-                    -Detail ('Profile "' + $profile.Name + '" has ' + $version + ', the desktop app is ' + $runtimeVersion + '. Its declared dsh ranges still match the runtime, so the compatibility guard does not block it. This is version drift, not a fault; upgrade it on the next plugin update.')))
+                    -Detail ('Profile "' + $profile.Name + '" has ' + $version + ' while the desktop app is ' + $runtimeVersion + '. Its declared dsh ranges still match the runtime, so the compatibility guard does not block it. This is version drift, not a fault; upgrade the plugin at the next update.')))
                 continue
             }
             $requirements = (@($requirementNames | ForEach-Object { $_ + ' requires ' + $unmet[$_] }) -join '; ')
             [void]$findings.Add((New-Finding -Id 'bundle-version-skew' -Severity 'Medium' -Path $profile.FullName `
-                -Title ('Plugin is skipped by the compatibility guard: ' + $prop.Name) `
-                -Detail ('Profile "' + $profile.Name + '" has ' + $version + ', the desktop app is ' + $runtimeVersion + '; ' + $requirements + ' are unmet. dsh skips the whole bundle layer at load (skippedBundles), so every feature it brings is absent. Fix: upgrade it to ' + $runtimeVersion + ', or grant an exact-version exemption for ' + $prop.Name + '@' + $version + ' in the plugin manager (dsh plugin allow-version). An exemption only bypasses the check; a cross-version run may still crash, so prefer the upgrade.')))
+                -Title ('Plugin is skipped by compatibility guard: ' + $prop.Name) `
+                -Detail ('Profile "' + $profile.Name + '" has ' + $version + ' while the desktop app is ' + $runtimeVersion + '; ' + $requirements + ' are unmet. DSH skips the entire bundle layer at load (skippedBundles), so the features it provides are not loaded. Upgrade it to ' + $runtimeVersion + ', or grant an exact-version exemption for ' + $prop.Name + '@' + $version + ' in the plugin manager (dsh plugin allow-version). An exemption only bypasses the check; cross-version operation may still crash, so an upgrade is preferred.')))
         }
     }
     return $findings.ToArray()
@@ -1084,7 +1084,7 @@ function Test-DoctorRuntimeMetadataStale {
     if ($declaredVersion -eq $runtimeVersion) { return $findings.ToArray() }
     [void]$findings.Add((New-Finding -Id 'runtime-metadata-stale' -Severity 'Low' -Path $runtimeFile `
         -Title 'Runtime metadata version is stale' `
-        -Detail ('runtime.json says ' + $declaredVersion + ' but the desktop app is ' + $runtimeVersion + '. Any tool or plugin that reads runtime.json to judge versions will misjudge them.')))
+        -Detail ('runtime.json records version ' + $declaredVersion + ' while the desktop app is ' + $runtimeVersion + '. Any tool or plugin that reads runtime.json to determine versions will misinterpret them.')))
     return $findings.ToArray()
 }
 
