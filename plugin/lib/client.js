@@ -799,6 +799,7 @@ window.__ModuleLoader__.load({
 				history: prefs.history === true,
 				tools: prefs.tools === true,
 				env: prefs.env === true,
+				info: prefs.info === true,
 			})
 
 			// 成功消息 6–15 秒自动消失；失败/需要用户决策的消息留着，直到下一次操作或手动关掉。
@@ -1086,7 +1087,7 @@ window.__ModuleLoader__.load({
 			const toggleSection = (name) => {
 				setOpenSections((previous) => {
 					const next = { ...previous, [name]: previous[name] !== true }
-					writePrefs({ history: next.history === true, tools: next.tools === true, env: next.env === true })
+					writePrefs({ history: next.history === true, tools: next.tools === true, env: next.env === true, info: next.info === true })
 					return next
 				})
 			}
@@ -1355,10 +1356,13 @@ window.__ModuleLoader__.load({
 								: null,
 
 							notices.length > 0
-								? h('section', { className: 'dshdr-group', 'aria-label': t('infoTitle') },
-									h('div', { className: 'dshdr-grouphead' },
-										h('h2', { className: 'dshdr-grouptitle' }, t('infoTitle')),
-										h('span', { className: 'dshdr-groupmeta' }, t('findingsCount', { count: notices.length }))),
+								? h(Disclosure, {
+									t,
+									title: t('infoTitle'),
+									meta: t('findingsCount', { count: notices.length }),
+									open: openSections.info,
+									onToggle: () => toggleSection('info'),
+								},
 									h('ul', { className: 'dshdr-list' }, noticeRows),
 									h('div', { className: 'dshdr-emptydesc' }, t('infoHint')))
 								: null,
