@@ -41,6 +41,7 @@ jobs:
           node tests/acl-recovery.test.mjs
           node tests/check-pack.test.mjs
           node tests/file-fixes.test.mjs
+          node tests/client-ui.test.mjs
       - name: CLI scan on a clean home
         shell: bash
         env:

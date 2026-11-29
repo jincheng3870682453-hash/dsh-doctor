@@ -3461,7 +3461,7 @@ async function handle(req, res) {
 			high: findings.filter(item => item.severity === 'high').length,
 			medium: findings.filter(item => item.severity === 'medium').length,
 		}
-		send(res, 200, { ok: true, scannedAt: cached.at, findings, summary })
+		send(res, 200, { ok: true, scannedAt: cached.at, findings, summary, environment: environment() })
 		return
 	}
 	if (path === PREFIX + '/status' && req.method === 'GET') {
@@ -3545,9 +3545,11 @@ async function handle(req, res) {
 		if (path === PREFIX + '/fix' && req.method === 'POST') {
 			const raw = await readBody(req)
 			let id = ''
+			let quiet = false
 			try {
 				const parsed = JSON.parse(raw)
 				if (typeof parsed.id === 'string') id = parsed.id
+				if (parsed !== null && parsed.quiet === true) quiet = true
 			} catch (error) { send(res, 400, { ok: false, message: '请求体不是合法 JSON' }); return }
 			const fix = Object.prototype.hasOwnProperty.call(FIXES, id) ? FIXES[id] : null
 			if (typeof fix !== 'function') { send(res, 404, { ok: false, message: '未知的修复项：' + id }); return }
@@ -3563,7 +3565,7 @@ async function handle(req, res) {
 				message: result !== null && typeof result.message === 'string' ? result.message : '',
 				backup: result !== null && typeof result.backup === 'string' ? result.backup : null,
 			})
-			if (result !== null && typeof result.message === 'string' && result.unchanged !== true) {
+			if (quiet !== true && result !== null && typeof result.message === 'string' && result.unchanged !== true) {
 				if (hostNotifyEnabled()) {
 					notify(result.ok === true ? '修复完成 · DSH 私人医生' : '修复失败 · DSH 私人医生', result.message).catch(() => {})
 				}
