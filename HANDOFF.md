@@ -20,8 +20,8 @@ DSH 桌面端在 Windows 上可能引发若干系统状态级问题（典型问�
 | 项 | 值 |
 |---|---|
 | 最新 Release | `v0.14.14`（2026-11-29 发布，3 个资产：exe / unix tar / 环境包；SHA-256 清单随附） |
-| 插件版本 | `plugin/package.json` → 0.14.14（npm 0.14.14 待发布：发布账号 `jinchengszj123` 的安全密钥登录已过期，需在交互终端完成 `npm login --auth-type=web` 后补发） |
-| npm | **`dsh-doctor-plugin@0.14.13`**（latest；0.14.14 发布完成后应更新为 0.14.14） |
+| 插件版本 | `plugin/package.json` → 0.14.14（npm **已发布 0.14.14**，2026-11-29；0.14.13 之前为 0.14.12 冻结期跳过） |
+| npm | **`dsh-doctor-plugin@0.14.14`**（latest；发布账号 `jinchengszj123`，安全密钥型 2FA；校验：tarball SHA-1 `f6acaad56b30a134efdffa616dd104ea9a557819`，包内引擎与发行 EXE 同源） |
 | 分支 | `main`（本地与远端内容一致；远端历史由 API 推送重写为单提交，本地提交前需 `git reset --soft origin/main` 对齐） |
 | CI | `.github/workflows/ci.yml`（三系统冒烟 + 集成 + 压力）、`build.yml`（构建 + 产物冒烟 + tag 自动发版） |
 | 桌面端运行时 | 本机 `D:\dsh`，DSH 0.2.2-rc.5，Electron 44.x（以运行时上下文为准） |
@@ -263,7 +263,7 @@ $sha = (Invoke-RestMethod -Uri 'https://api.github.com/repos/jincheng3870682453-
 
 3. 创建 tag 后 build.yml 自动创建 Release（3 个资产）；确认 `gh release view vX.Y.Z` 完整后再发布 npm。
 4. npm 冻结期处理（2026-11-21 实测）：发布账号 `jinchengszj123` 被安全自动化冻结 72 小时，期间 GitHub Release 先行，解冻后补发 npm（0.14.12 即因此跳过，0.14.13 补上）。
-5. npm 补发（2026-11-26 已完成 0.14.13；2026-11-29 的 0.14.14 需重新登录后补发，命令保留备用）：非 TTY 环境下 `npm publish` 会因安全密钥 2FA 报 `EOTP` 并将认证 URL 隐藏，必须在**有控制台的窗口**中执行：`cd plugin` → `npm login --auth-type=web`（在浏览器中完成安全密钥验证）→ `npm publish --access public --auth-type=web`，看到 `+ dsh-doctor-plugin@x.y.z` 后等待 1–2 分钟（npm 异步扫描期 `latest` 可能仍显示旧版），再执行 `npm view dsh-doctor-plugin version` 核对。
+5. npm 发布（2026-11-29 已完成 0.14.14；命令保留备用）：非 TTY 环境下 `npm publish` 会因安全密钥 2FA 报 `EOTP` 并将认证 URL 隐藏，必须在**有控制台的窗口**中执行：`cd plugin` → `npm login --auth-type=web`（在浏览器中完成安全密钥验证）→ `npm publish --access public --auth-type=web`，看到 `+ dsh-doctor-plugin@x.y.z` 后等待 1–2 分钟（npm 异步扫描期 `latest` 可能仍显示旧版），再执行 `npm view dsh-doctor-plugin version` 核对。
 
 ---
 
