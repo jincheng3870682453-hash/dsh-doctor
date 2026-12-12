@@ -147,3 +147,27 @@
 | 未安装 Node | `dsh-doctor-env-win-x64.zip`（自带 node.exe） |
 | 命令行 | `node dsh-doctor.mjs scan / fix <id> / report` |
 | 提供给 AI | 面板「生成报告」→ 提供给任意 AI（附带提示词约束） |
+
+
+---
+
+<a id="compat-protection"></a>
+## DSH 升级后插件显示不兼容 / 被跳过
+
+- **现象**：DSH 升级到 0.3.0 后，Codex / Claude Code 子智能体或第三方插件显示「异常」「不兼容」，功能不加载。
+- **根因**：插件清单声明的 `engines.dsh` 或 DSH peer 范围不包含当前内核；DSH 0.3.0 会在挂载前禁用该插件，profile 本身仍能启动。
+- **本工具**：[可操作] 显示被保护的插件；确认风险后可写入官方精确版本豁免（包名@版本 + DSH 版本），或撤销放行。升级插件到兼容版本后，预检会自动重新判定并放行。
+- **边界**：本工具不会把旧 DSH 内核塞进当前进程，也不建议长期强制放行不兼容插件。
+
+<a id="safe-mode"></a>
+## DSH 桌面端无法启动
+
+- **现象**：升级或插件变更后桌面端无法进入主界面。
+- **本工具**：[可操作] 自动/手动保存 profile 配置快照，可恢复最近快照；「安全模式启动」调用官方 `dsh rescue --from-default-profile web`，从 web 模板重建 rescue profile，不加载桌面 profile 的插件。
+
+<a id="runtime-drift"></a>
+## 检查更新报 Cannot find module pnpm.mjs
+
+- **现象**：DSH 0.3.0 的「检查更新 / 默认安装源」报找不到 `resources\runtime\primary-runtime\dependencies\pnpm\bin\pnpm.mjs`。
+- **根因**：运行时已迁到 `~/.dsh/dsh-runtimes/dsh-primary-runtime`，但更新器仍引用安装目录下的旧路径。
+- **本工具**：[只查] 报告路径漂移与实际 pnpm 位置；不修改 DSH 安装目录。

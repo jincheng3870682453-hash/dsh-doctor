@@ -16,6 +16,7 @@ for (const [name, mutate] of [
 	['nested quantifier', pack => { pack.checks[0].detect = { type: 'file-regex', path: '{{profiles}}', pattern: '(a+)+$', maxFiles: 10 } }],
 	['missing maxFiles', pack => { pack.checks[0].detect = { type: 'file-regex', path: '{{profiles}}', pattern: 'safe', maxFiles: 0 } }],
 	['relative path', pack => { pack.checks[0].detect = { type: 'dir-contains', path: 'relative/path', names: ['x'] } }],
+	['outside read root', pack => { pack.checks[0].detect = { type: 'dir-contains', path: join(tmpdir(), 'outside-dsh-doctor'), names: ['x'] } }],
 ]) {
 	const pack = base()
 	mutate(pack)
@@ -40,7 +41,7 @@ try {
 	assert.equal(findings[0].fixId, null)
 	assert.equal(applyFixById('__proto__').ok, false)
 	assert.equal(applyFixById('constructor').ok, false)
-	console.log('check-pack validation OK (7 invalid cases + valid case + runtime isolation)')
+	console.log('check-pack validation OK (8 invalid cases + valid case + runtime isolation)')
 } finally {
 	delete process.env.DSH_HOME
 	rmSync(scratch, { recursive: true, force: true })

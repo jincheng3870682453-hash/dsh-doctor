@@ -6,7 +6,7 @@
 
 [更新记录](UPDATES.md) · [Bug 图鉴](bugs/README.md) · [贡献者清单](CONTRIBUTORS.md) · [参与贡献](CONTRIBUTING.md)
 
-[![Version](https://img.shields.io/badge/Version-0.14.14-4D6BFE)](https://github.com/jincheng3870682453-hash/dsh-doctor/releases)
+[![Version](https://img.shields.io/badge/Version-0.15.0-4D6BFE)](https://github.com/jincheng3870682453-hash/dsh-doctor/releases)
 [![npm](https://img.shields.io/npm/v/dsh-doctor-plugin?label=npm&color=4D6BFE)](https://www.npmjs.com/package/dsh-doctor-plugin)
 [![Release](https://img.shields.io/github/v/release/jincheng3870682453-hash/dsh-doctor?label=Download&color=4D6BFE)](https://github.com/jincheng3870682453-hash/dsh-doctor/releases)
 [![CI](https://img.shields.io/github/actions/workflow/status/jincheng3870682453-hash/dsh-doctor/ci.yml?label=CI&logo=github&color=4D6BFE)](https://github.com/jincheng3870682453-hash/dsh-doctor/actions)
@@ -28,6 +28,8 @@ DSH Doctor（DSH 私人医生）是针对 DSH 桌面端已知故障的本地诊�
 | 检查 | 只读扫描本机 DSH 状态，每条结论附路径与原始证据；能力清单见 [docs/fixable.md](docs/fixable.md)，检查项与备份位置见 [docs/catalog.md](docs/catalog.md)。 |
 | 修复 | 文件与 ACL 修复遵循备份、最小改动、立即复检的流程，失败时报告恢复结果；结束进程、刷新外壳等不可回滚操作会单独提示并确认。 |
 | 自动巡检 | 插件启用后，后台每 30 秒检查桌面完整性标签，在被降级时恢复并通知外壳刷新图标（不重启资源管理器），同时隔离 profile 中重复的宿主包。 |
+| 兼容保护 | DSH 0.3.0 起按官方 `compatibility.json` 显示被内核版本保护的插件；写入或撤销精确版本豁免，插件升级后自动重新判定。 |
+| 升级兜底 | 自动保存 profile 配置快照并支持恢复；桌面端无法启动时可从「工具」启动官方 rescue profile 安全模式。 |
 | 报告 | 生成面向 issue 或 AI 的脱敏报告，包括求助报告与环境差异报告。 |
 | 备用接管 | 桌面端无法恢复时，生成交接报告并启动使用独立端口的网页版 DSH 实例。 |
 

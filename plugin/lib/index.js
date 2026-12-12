@@ -9,10 +9,10 @@
  *
  * 设计约束：单条检查/修复失败不影响其它；不碰 DSH 安装目录；写操作先备份再复检。
  */
-import { existsSync, readFileSync, readdirSync, renameSync, copyFileSync, statSync, writeFileSync, mkdirSync, appendFileSync, openSync, readSync, closeSync, unlinkSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, renameSync, copyFileSync, statSync, lstatSync, realpathSync, writeFileSync, mkdirSync, appendFileSync, openSync, readSync, closeSync, unlinkSync, rmSync } from 'node:fs'
 import { homedir, hostname } from 'node:os'
-import { join, dirname, resolve, isAbsolute } from 'node:path'
-import { randomBytes } from 'node:crypto'
+import { join, dirname, resolve, isAbsolute, relative, sep } from 'node:path'
+import { randomBytes, createHash } from 'node:crypto'
 import { spawnSync, spawn } from 'node:child_process'
 import { createServer } from 'node:net'
 import * as zlib from 'node:zlib'
@@ -61,12 +61,33 @@ function normalizePath(value) {
 	return String(value).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
 }
 
+const JSON_MAX_BYTES = 4 * 1024 * 1024
+
 function readJson(path) {
 	try {
+		const info = statSync(path)
+		if (!info.isFile() || info.size > JSON_MAX_BYTES) return null
 		return JSON.parse(readFileSync(path, 'utf8'))
 	} catch (error) {
 		return null
 	}
+}
+
+function isPlainObject(value) {
+	return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function isPathInside(child, parent) {
+	try {
+		const rel = relative(resolve(parent), resolve(child))
+		return rel === '' || (rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel))
+	} catch (error) {
+		return false
+	}
+}
+
+function sha256File(path) {
+	return createHash('sha256').update(readFileSync(path)).digest('hex')
 }
 
 function powershell(command, timeout = 20000) {
@@ -1012,6 +1033,7 @@ function checkWorkspaceWritability() {
 
 const PACK_DIR = () => join(dshHome(), 'dsh-doctor', 'checks')
 const PACK_MAX_BYTES = 1024 * 1024
+const PACK_MAX_FILES = 64
 const PACK_SEVERITIES = ['high', 'medium', 'low']
 const PACK_FIX_IDS = Object.freeze(['desktop-label', 'workspace-label', 'workspace-entry', 'profile-host-dup', 'restore-patch-layer', 'workspace-acl'])
 const PACK_VAR_ROOTS = {
@@ -1036,7 +1058,12 @@ function expandPackPath(input) {
 	}
 	const path = root === null ? input : root + input.slice(prefix.length)
 	if (!isAbsolute(path)) throw new Error('path 必须以协议变量或绝对路径开头')
-	return resolve(path)
+	const resolved = resolve(path)
+	const allowedRoots = Object.values(PACK_VAR_ROOTS).map(getRoot => getRoot())
+	if (!allowedRoots.some(allowed => isPathInside(resolved, allowed))) {
+		throw new Error('path 必须位于 DSH 目录、桌面、profiles、sessions 或 APPDATA 内')
+	}
+	return resolved
 }
 
 /** 拒绝嵌套量词、反向引用等易失控结构，再用 worker 的扫描超时兜住执行时间。 */
@@ -1060,7 +1087,7 @@ function matchPackRegex(pattern, text) {
 		worker = new Worker(new URL('./pack-regex-worker.mjs', import.meta.url), {
 			workerData: { state, id: regexRequestId += 1, pattern, text },
 			// DSH 可用 --input-type=module 启动宿主；文件 worker 不能继承该参数。
-			execArgv: process.execArgv.filter(argument => !argument.startsWith('--input-type')),
+			execArgv: process.execArgv.filter(argument => !argument.startsWith('--input-type') && !argument.startsWith('--test') && !argument.startsWith('--experimental-test') && !argument.startsWith('--watch')),
 		})
 		const status = Atomics.wait(state, 0, 0, 1000)
 		worker.terminate()
@@ -1118,15 +1145,23 @@ function wildcardToRegex(pattern) {
 
 function listFiles(dir, maxFiles) {
 	const found = []
+	let rootReal = ''
+	try { rootReal = realpathSync(dir) } catch (error) { return found }
 	const walk = (current, depth) => {
 		if (found.length >= maxFiles || depth > 6) return
 		let entries = []
 		try { entries = readdirSync(current, { withFileTypes: true }) } catch (error) { return }
 		for (const entry of entries) {
 			if (found.length >= maxFiles) return
+			if (entry.isSymbolicLink()) continue
 			const full = join(current, entry.name)
-			if (entry.isDirectory()) walk(full, depth + 1)
-			else found.push(full)
+			let info = null
+			try { info = lstatSync(full) } catch (error) { continue }
+			if (info.isSymbolicLink()) continue
+			if (info.isDirectory()) { walk(full, depth + 1); continue }
+			if (!info.isFile()) continue
+			try { if (!isPathInside(realpathSync(full), rootReal)) continue } catch (error) { continue }
+			found.push(full)
 		}
 	}
 	walk(dir, 0)
@@ -1211,12 +1246,19 @@ function loadCheckPacks() {
 	if (!existsSync(dir)) return findings
 	let files = []
 	try { files = readdirSync(dir).filter(name => name.toLowerCase().endsWith('.json')) } catch (error) { return findings }
+	if (files.length > PACK_MAX_FILES) {
+		findings.push(packError('pack-directory', '检查包数量超过 ' + PACK_MAX_FILES + '，仅处理前 ' + PACK_MAX_FILES + ' 个'))
+		files = files.slice(0, PACK_MAX_FILES)
+	}
 	for (const name of files) {
 		let pack = null
 		let packId = name.replace(/\.json$/i, '')
 		try {
 			const file = join(dir, name)
-			if (statSync(file).size > PACK_MAX_BYTES) throw new Error('检查包不能超过 1 MiB')
+			const info = lstatSync(file)
+			if (!info.isFile() || info.isSymbolicLink()) throw new Error('检查包必须是普通文件，不能是符号链接')
+			if (!isPathInside(realpathSync(file), dir)) throw new Error('检查包路径越界')
+			if (info.size > PACK_MAX_BYTES) throw new Error('检查包不能超过 1 MiB')
 			pack = validateCheckPack(JSON.parse(readFileSync(file, 'utf8')))
 			packId = pack.id
 		} catch (error) {
@@ -1253,6 +1295,403 @@ function loadCheckPacks() {
 	return findings
 }
 
+
+/* ── 兼容保护（接入 DSH 0.3.0 官方 compatibility.json）────────────────── */
+
+const COMPATIBILITY_FILE = 'compatibility.json'
+const PACKAGE_NAME_PATTERN = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/
+const EXACT_SEMVER_PATTERN = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/
+
+function profilesRoot() {
+	return join(dshHome(), 'profiles')
+}
+
+function compatibilityFile(profileDir) {
+	return join(profileDir, COMPATIBILITY_FILE)
+}
+
+/**
+ * 读取官方 profile 级兼容豁免。格式见 dsh-app-boot profile-compatibility.ts：
+ * { "包名@精确版本": ["精确 DSH 版本", ...] }
+ * 任何一条坏记录都让整个文件不可重写，避免在损坏文件上继续追加。
+ */
+function readCompatibility(profileDir) {
+	const file = compatibilityFile(profileDir)
+	if (!existsSync(file)) return { exemptions: {}, warnings: [], rewritable: true, file }
+	let text = ''
+	try {
+		const info = statSync(file)
+		if (!info.isFile() || info.size > 1024 * 1024) {
+			return { exemptions: {}, warnings: [file + ': 文件过大或不是普通文件'], rewritable: false, file }
+		}
+		text = readFileSync(file, 'utf8')
+	} catch (error) {
+		return { exemptions: {}, warnings: [file + ': ' + String(error && error.message ? error.message : error)], rewritable: false, file }
+	}
+	let value = null
+	try { value = JSON.parse(text) } catch (error) {
+		return { exemptions: {}, warnings: [file + ': 不是合法 JSON'], rewritable: false, file }
+	}
+	if (!isPlainObject(value)) return { exemptions: {}, warnings: [file + ': 顶层必须是对象'], rewritable: false, file }
+	const exemptions = {}
+	const warnings = []
+	for (const [key, versions] of Object.entries(value)) {
+		const separator = key.lastIndexOf('@')
+		const name = separator > 0 ? key.slice(0, separator) : ''
+		const version = separator > 0 ? key.slice(separator + 1) : ''
+		if (!PACKAGE_NAME_PATTERN.test(name) || !EXACT_SEMVER_PATTERN.test(version)) {
+			warnings.push(file + ': ' + JSON.stringify(key) + ' 不是精确的 包名@版本')
+			continue
+		}
+		if (!Array.isArray(versions) || versions.length === 0 || versions.some(item => typeof item !== 'string' || !EXACT_SEMVER_PATTERN.test(item))) {
+			warnings.push(file + ': ' + key + ' 必须是精确 DSH 版本数组')
+			continue
+		}
+		exemptions[key] = [...new Set(versions)]
+	}
+	return { exemptions, warnings, rewritable: warnings.length === 0, file }
+}
+
+function pluginEntries(profileDir) {
+	const manifest = readJson(join(profileDir, 'package.json'))
+	if (!isPlainObject(manifest) || !isPlainObject(manifest.dependencies)) return []
+	const entries = []
+	for (const name of Object.keys(manifest.dependencies).sort()) {
+		const pluginDir = join(profileDir, 'node_modules', name)
+		const installed = readJson(join(pluginDir, 'package.json'))
+		entries.push({
+			name,
+			declared: String(manifest.dependencies[name]),
+			manifest: isPlainObject(installed) ? installed : null,
+			path: pluginDir,
+		})
+	}
+	return entries
+}
+
+function checkPluginCompatibilityProtection() {
+	const findings = []
+	const runtime = installedRuntime()
+	if (runtime === null || runtime.exact !== true) return findings
+	if (!existsSync(profilesRoot())) return findings
+	for (const profileName of readDirNames(profilesRoot())) {
+		const profileDir = join(profilesRoot(), profileName)
+		const compatibility = readCompatibility(profileDir)
+		for (const entry of pluginEntries(profileDir)) {
+			if (entry.manifest === null) continue
+			const unmet = unmetDshRequirements(entry.manifest, runtime.version)
+			if (unmet === null || Object.keys(unmet).length === 0) continue
+			const version = typeof entry.manifest.version === 'string' ? entry.manifest.version : ''
+			if (!EXACT_SEMVER_PATTERN.test(version)) continue
+			const key = entry.name + '@' + version
+			const exempted = Array.isArray(compatibility.exemptions[key]) && compatibility.exemptions[key].includes(runtime.version)
+			const requirements = Object.keys(unmet).map(name => name + ' 要求 ' + unmet[name]).join('、')
+			const item = finding(
+				exempted ? 'plugin-compat-exempt' : 'plugin-compat-protected',
+				'medium',
+				(exempted ? '插件已强制放行：' : '插件已被兼容保护：') + entry.name,
+				'profile「' + profileName + '」中为 ' + version + '，当前 DSH 为 ' + runtime.version + '；' + requirements + '，不满足当前内核。'
+					+ (exempted
+						? '已存在精确版本豁免，DSH 会继续加载该插件。跨版本运行仍可能崩溃或数据丢失；升级插件后应撤销豁免。'
+						: 'DSH 0.3.0 会在挂载前禁用该插件，profile 仍可启动。可「允许运行」写入官方精确版本豁免，或升级/卸载插件。'),
+				entry.path,
+				exempted ? 'revoke-plugin-version' : 'allow-plugin-version',
+				'official-compat')
+			item.plugin = {
+				profile: profileName,
+				packageName: entry.name,
+				packageVersion: version,
+				runtimeVersion: runtime.version,
+				exempted,
+				requirements: unmet,
+			}
+			item.params = {
+				profile: profileName,
+				packageName: entry.name,
+				packageVersion: version,
+				runtimeVersion: runtime.version,
+				acceptRisk: exempted ? false : true,
+			}
+			findings.push(item)
+		}
+	}
+	return findings
+}
+
+function acquireWriteLock(file) {
+	const lock = file + '.lock'
+	const payload = JSON.stringify({ pid: process.pid, at: new Date().toISOString() })
+	try {
+		writeFileSync(lock, payload, { encoding: 'utf8', flag: 'wx' })
+		return lock
+	} catch (error) {
+		try {
+			if (Date.now() - statSync(lock).mtimeMs > 120000) {
+				unlinkSync(lock)
+				writeFileSync(lock, payload, { encoding: 'utf8', flag: 'wx' })
+				return lock
+			}
+		} catch (inner) { /* 锁不可读时按失败处理 */ }
+		return null
+	}
+}
+
+function releaseWriteLock(lock) {
+	if (typeof lock !== 'string' || lock.length === 0) return
+	try { unlinkSync(lock) } catch (error) { /* 锁已消失 */ }
+}
+
+function setPluginVersionExemption(params, enabled) {
+	const input = isPlainObject(params) ? params : {}
+	const profileName = typeof input.profile === 'string' ? input.profile : ''
+	const packageName = typeof input.packageName === 'string' ? input.packageName : ''
+	const packageVersion = typeof input.packageVersion === 'string' ? input.packageVersion : ''
+	const runtimeVersion = typeof input.runtimeVersion === 'string' ? input.runtimeVersion : ''
+	if (!/^[A-Za-z0-9._-]+$/.test(profileName)) return { ok: false, message: 'profile 名称不合法。' }
+	if (!PACKAGE_NAME_PATTERN.test(packageName)) return { ok: false, message: '插件包名不合法。' }
+	if (!EXACT_SEMVER_PATTERN.test(packageVersion)) return { ok: false, message: '插件版本必须是精确 semver。' }
+	if (!EXACT_SEMVER_PATTERN.test(runtimeVersion)) return { ok: false, message: 'DSH 版本必须是精确 semver。' }
+	const runtime = installedRuntime()
+	if (runtime === null || runtime.exact !== true) return { ok: false, message: '无法确认当前 DSH 版本，已拒绝写入兼容豁免。' }
+	if (runtime.version !== runtimeVersion) return { ok: false, message: '当前 DSH 为 ' + runtime.version + '，不是请求的 ' + runtimeVersion + '。' }
+	if (enabled === true && input.acceptRisk !== true) return { ok: false, message: '允许不兼容插件运行需要显式确认风险。' }
+	const profileDir = join(profilesRoot(), profileName)
+	if (!existsSync(profileDir) || !isPathInside(profileDir, profilesRoot())) return { ok: false, message: 'profile 不存在或路径越界。' }
+	const file = compatibilityFile(profileDir)
+	const lock = acquireWriteLock(file)
+	if (lock === null) return { ok: false, message: '兼容配置正在被其他进程修改，请稍后重试。' }
+	try {
+		const current = readCompatibility(profileDir)
+		if (!current.rewritable) return { ok: false, message: 'compatibility.json 存在无法识别的记录，请先修复该文件：' + current.warnings.join('；') }
+		const next = Object.assign({}, current.exemptions)
+		const key = packageName + '@' + packageVersion
+		const versions = Array.isArray(next[key]) ? [...next[key]] : []
+		let changed = false
+		if (enabled === true) {
+			if (!versions.includes(runtimeVersion)) { versions.push(runtimeVersion); changed = true }
+			if (versions.length > 0) next[key] = versions
+		} else {
+			const retained = versions.filter(item => item !== runtimeVersion)
+			if (retained.length !== versions.length) changed = true
+			if (retained.length > 0) next[key] = retained
+			else delete next[key]
+		}
+		if (!changed) return { ok: true, unchanged: true, message: '兼容豁免状态未变化。' }
+		let backup = null
+		if (existsSync(file)) {
+			mkdirp(backupDir())
+			backup = join(backupDir(), 'compatibility-' + stampForFile() + '-' + randomBytes(4).toString('hex') + '.json')
+			copyFileSync(file, backup)
+		}
+		mkdirp(profileDir)
+		writeFileAtomic(file, JSON.stringify(next, null, 2) + '\n')
+		return {
+			ok: true,
+			changed: true,
+			backup,
+			message: (enabled ? '已允许 ' : '已撤销 ') + key + ' 在 DSH ' + runtimeVersion + ' 上运行。重启 DSH 后生效。',
+		}
+	} finally {
+		releaseWriteLock(lock)
+	}
+}
+
+function fixAllowPluginVersion(params) {
+	return setPluginVersionExemption(params, true)
+}
+
+function fixRevokePluginVersion(params) {
+	return setPluginVersionExemption(params, false)
+}
+
+
+/* ── 升级快照与恢复 ─────────────────────────────────────────────────── */
+
+const SNAPSHOT_DIR = () => join(dshHome(), 'dsh-doctor', 'snapshots')
+const SNAPSHOT_KEEP = 5
+const SNAPSHOT_FILES = ['package.json', 'pnpm-lock.yaml', 'cordis.patch.yml', 'cordis.yml', COMPATIBILITY_FILE]
+
+function snapshotId() {
+	const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15)
+	return stamp + '-' + randomBytes(3).toString('hex')
+}
+
+function pruneSnapshots() {
+	let entries = []
+	try { entries = readdirSync(SNAPSHOT_DIR(), { withFileTypes: true }).filter(entry => entry.isDirectory()) } catch (error) { return }
+	const rows = []
+	for (const entry of entries) {
+		const full = join(SNAPSHOT_DIR(), entry.name)
+		try { rows.push({ full, at: statSync(full).mtimeMs }) } catch (error) { /* ignore */ }
+	}
+	rows.sort((left, right) => right.at - left.at)
+	for (const row of rows.slice(SNAPSHOT_KEEP)) {
+		if (isPathInside(row.full, SNAPSHOT_DIR())) {
+			try { rmSync(row.full, { recursive: true, force: true }) } catch (error) { /* 清理失败不阻断 */ }
+		}
+	}
+}
+
+function snapshotAllProfiles(reason) {
+	const runtime = installedRuntime()
+	const id = snapshotId()
+	const root = join(SNAPSHOT_DIR(), id)
+	const profiles = []
+	try {
+		mkdirp(root)
+		for (const profileName of readDirNames(profilesRoot())) {
+			const profileDir = join(profilesRoot(), profileName)
+			const saved = {}
+			for (const filename of SNAPSHOT_FILES) {
+				const source = join(profileDir, filename)
+				if (!existsSync(source)) continue
+				try {
+					const info = statSync(source)
+					if (!info.isFile() || info.size > JSON_MAX_BYTES * 2) continue
+					const target = join(root, 'profiles', profileName, filename)
+					mkdirp(dirname(target))
+					copyFileSync(source, target)
+					saved[filename] = { size: info.size, sha256: sha256File(source) }
+				} catch (error) { /* 单个文件失败不阻断整体快照 */ }
+			}
+			profiles.push({
+				name: profileName,
+				files: saved,
+				plugins: pluginEntries(profileDir).map(entry => ({
+					name: entry.name,
+					declared: entry.declared,
+					version: entry.manifest !== null && typeof entry.manifest.version === 'string' ? entry.manifest.version : null,
+				})),
+			})
+		}
+		const manifest = {
+			schema: 1,
+			id,
+			createdAt: new Date().toISOString(),
+			reason: typeof reason === 'string' ? reason : 'manual',
+			runtime: runtime === null ? null : { version: runtime.version, source: runtime.source, exact: runtime.exact === true },
+			profiles,
+		}
+		writeFileAtomic(join(root, 'snapshot.json'), JSON.stringify(manifest, null, 2) + '\n')
+		pruneSnapshots()
+		return {
+			ok: true,
+			id,
+			path: root,
+			profiles: profiles.map(profile => profile.name),
+			message: '升级前快照已保存：' + root + '（profile 配置文件与插件清单；不含 node_modules）',
+		}
+	} catch (error) {
+		return { ok: false, message: '快照失败：' + String(error && error.message ? error.message : error) }
+	}
+}
+
+function listSnapshots(limit) {
+	let entries = []
+	try { entries = readdirSync(SNAPSHOT_DIR(), { withFileTypes: true }).filter(entry => entry.isDirectory()) } catch (error) { return [] }
+	const rows = []
+	for (const entry of entries) {
+		const manifest = readJson(join(SNAPSHOT_DIR(), entry.name, 'snapshot.json'))
+		if (!isPlainObject(manifest) || typeof manifest.id !== 'string') continue
+		rows.push({
+			id: manifest.id,
+			createdAt: typeof manifest.createdAt === 'string' ? manifest.createdAt : '',
+			reason: typeof manifest.reason === 'string' ? manifest.reason : '',
+			runtime: manifest.runtime !== undefined ? manifest.runtime : null,
+			profiles: Array.isArray(manifest.profiles) ? manifest.profiles.map(profile => profile.name) : [],
+			path: join(SNAPSHOT_DIR(), entry.name),
+		})
+	}
+	rows.sort((left, right) => String(right.createdAt).localeCompare(String(left.createdAt)))
+	const max = Number.isInteger(limit) && limit > 0 ? limit : 20
+	return rows.slice(0, max)
+}
+
+function restoreSnapshot(id) {
+	const wanted = typeof id === 'string' ? id : ''
+	if (!/^[A-Za-z0-9._-]+$/.test(wanted)) return { ok: false, message: '快照 id 不合法。' }
+	const root = join(SNAPSHOT_DIR(), wanted)
+	if (!isPathInside(root, SNAPSHOT_DIR())) return { ok: false, message: '快照路径越界。' }
+	const manifest = readJson(join(root, 'snapshot.json'))
+	if (!isPlainObject(manifest) || !Array.isArray(manifest.profiles)) return { ok: false, message: '快照清单不可读。' }
+	const safety = snapshotAllProfiles('pre-restore')
+	if (safety.ok !== true) return { ok: false, message: '恢复前安全快照失败：' + safety.message }
+	let restored = 0
+	for (const profile of manifest.profiles) {
+		const profileName = profile !== null && typeof profile.name === 'string' ? profile.name : ''
+		if (!/^[A-Za-z0-9._-]+$/.test(profileName)) continue
+		const profileDir = join(profilesRoot(), profileName)
+		if (!isPathInside(profileDir, profilesRoot())) continue
+		mkdirp(profileDir)
+		const files = isPlainObject(profile.files) ? profile.files : {}
+		for (const filename of Object.keys(files)) {
+			if (!SNAPSHOT_FILES.includes(filename)) continue
+			const source = join(root, 'profiles', profileName, filename)
+			if (!existsSync(source)) continue
+			const target = join(profileDir, filename)
+			const temp = target + '.dsh-doctor-tmp-' + process.pid + '-' + Date.now()
+			try {
+				copyFileSync(source, temp)
+				renameSync(temp, target)
+				restored += 1
+			} catch (error) {
+				try { unlinkSync(temp) } catch (inner) { /* ignore */ }
+			}
+		}
+	}
+	return {
+		ok: true,
+		restored,
+		backup: safety.path,
+		message: '已从快照 ' + wanted + ' 恢复 ' + restored + ' 个 profile 配置文件；当前状态已另存为 ' + safety.path + '。请完全退出并重开 DSH。',
+	}
+}
+
+function ensureUpgradeSnapshot() {
+	const runtime = installedRuntime()
+	if (runtime === null || runtime.exact !== true) return null
+	const stateFile = join(dshHome(), 'dsh-doctor', 'snapshot-state.json')
+	const state = readJson(stateFile)
+	const snapshots = listSnapshots(1)
+	const last = snapshots.length > 0 ? snapshots[0] : null
+	const stale = last === null || Date.now() - new Date(last.createdAt).getTime() > 6 * 3600000
+	const versionChanged = state === null || state.version !== runtime.version
+	if (!stale && !versionChanged) return last
+	const created = snapshotAllProfiles(versionChanged ? 'dsh-version-change' : 'scheduled')
+	if (created.ok !== true) return null
+	mkdirp(dirname(stateFile))
+	writeFileAtomic(stateFile, JSON.stringify({ version: runtime.version, at: new Date().toISOString(), id: created.id }, null, 2) + '\n')
+	return created
+}
+
+
+/* ── DSH 运行时路径漂移 ─────────────────────────────────────────────── */
+
+function checkRuntimePathDrift(entryOverride) {
+	const findings = []
+	if (!isWindows) return findings
+	const entry = isPlainObject(entryOverride) ? entryOverride : windowsDesktopEntry()
+	if (entry === null || typeof entry.installDir !== 'string' || entry.installDir.length === 0) return findings
+	const legacyRoot = join(entry.installDir, 'resources', 'runtime')
+	const legacyPnpm = join(legacyRoot, 'primary-runtime', 'dependencies', 'pnpm', 'bin', 'pnpm.mjs')
+	const actualRoot = join(dshHome(), 'dsh-runtimes', 'dsh-primary-runtime')
+	const actualPnpm = join(actualRoot, 'dependencies', 'pnpm', 'bin', 'pnpm.mjs')
+	if (!existsSync(actualPnpm)) return findings
+	let legacyEmpty = false
+	try { legacyEmpty = !existsSync(legacyRoot) || readdirSync(legacyRoot).length === 0 } catch (error) { legacyEmpty = false }
+	if (!legacyEmpty && existsSync(legacyPnpm)) return findings
+	findings.push(finding(
+		'runtime-path-drift',
+		'medium',
+		'DSH 运行时路径未迁移，检查更新不可用',
+		'安装目录内置运行时路径 ' + legacyPnpm + ' 不存在或为空，但实际运行时 pnpm 位于 ' + actualPnpm + '。'
+			+ 'DSH 0.3.0 的更新器仍引用旧的安装目录路径时，「检查更新 / 默认安装源」会报 Cannot find module。'
+			+ '该问题位于 DSH 更新器，本工具只报告，不修改安装目录。请保留用户目录运行时，等待官方修复。',
+		legacyRoot,
+		null))
+	return findings
+}
+
 /* ── 汇总 ───────────────────────────────────────────────────────────── */
 
 function scan() {
@@ -1278,7 +1717,9 @@ function scan() {
 		checkWorkspaceLabels,
 		checkZombieProcesses,
 		checkBundleIdentityDrift,
+		checkPluginCompatibilityProtection,
 		checkBundleVersionSkew,
+		checkRuntimePathDrift,
 		checkRuntimeMetadataStale,
 		checkPermissionTooBroad,
 	]
@@ -1422,6 +1863,8 @@ function environment() {	return {
 		packDir: PACK_DIR(),
 		packs: existsSync(PACK_DIR()) ? readdirSync(PACK_DIR()).filter(name => name.toLowerCase().endsWith('.json')) : [],
 		node: process.version,
+		dshVersion: (() => { const runtime = installedRuntime(); return runtime === null ? null : runtime.version })(),
+		snapshots: listSnapshots(3),
 		at: new Date().toISOString(),
 	}
 }
@@ -1971,6 +2414,8 @@ const FIXES = {
 	'workspace-entry': fixWorkspaceEntries,
 	'profile-host-dup': fixProfileHostDup,
 	'restore-patch-layer': fixRestorePatchLayer,
+	'allow-plugin-version': fixAllowPluginVersion,
+	'revoke-plugin-version': fixRevokePluginVersion,
 	'workspace-acl': fixWorkspaceAcl,
 	'permission-too-broad': fixPermissionTooBroad,
 	'reap-zombies': fixReapZombies,
@@ -2281,25 +2726,27 @@ function releaseRescueLock(file) {
 	} catch (error) { /* 已清理或不属于本进程 */ }
 }
 
-async function rescueWeb() {
+async function rescueWeb(options = {}) {
+	const safe = options !== null && typeof options === 'object' && options.safe === true
 	const lock = acquireRescueLock()
 	if (lock.busy === true) {
 		return {
 			ok: false,
-			message: '已经有另一个窗口在启动逃生实例（互斥锁 3 分钟内有效）。\n'
+			message: '已经有另一个窗口在启动' + (safe ? '安全模式' : '逃生实例') + '（互斥锁 3 分钟内有效）。\n'
 				+ '等它起好后再点一次就会复用；一直没起来就看日志 ~/.dsh/dsh-doctor/rescue-*.log。',
 		}
 	}
 	// 锁建不起来（目录不可写等）不该拦住逃生本身：直接继续，只是失去互斥保护。
-	if (typeof lock.file !== 'string') return await rescueWebUnlocked()
+	if (typeof lock.file !== 'string') return await rescueWebUnlocked({ safe })
 	try {
-		return await rescueWebUnlocked()
+		return await rescueWebUnlocked({ safe })
 	} finally {
 		releaseRescueLock(lock.file)
 	}
 }
 
-async function rescueWebUnlocked() {
+async function rescueWebUnlocked(options = {}) {
+	const safe = options !== null && typeof options === 'object' && options.safe === true
 	const runtime = findRuntime()
 	if (runtime === null) {
 		return {
@@ -2312,7 +2759,7 @@ async function rescueWebUnlocked() {
 
 	// 1) 先复用已经在跑的逃生实例，避免每次点都新开一个、旧标签页变成"尸体"。
 	const previous = readRescueRegistry()
-	if (previous !== null && typeof previous.port === 'number' && portInUse(previous.port)) {
+	if (previous !== null && typeof previous.port === 'number' && (previous.safe === true) === safe && portInUse(previous.port)) {
 		const previousBase = 'http://127.0.0.1:' + previous.port + '/'
 		if (await waitForHttp(previousBase, 5000)) {
 			const previousUrl = tokenizedUrl(previous.port, previous.log)
@@ -2340,6 +2787,7 @@ async function rescueWebUnlocked() {
 	if (port === 0) return { ok: false, message: '在 47000–48999 里找不到空闲端口。' }
 	const url = 'http://127.0.0.1:' + port + '/'
 
+	const appArgs = safe ? ['rescue', '--from-default-profile', 'web'] : ['web']
 	// 2) 逃生实例的 stdout/stderr 落盘，起不来时才有证据可查。
 	const logFile = join(dshHome(), 'dsh-doctor', 'rescue-' + port + '.log')
 	mkdirp(dirname(logFile))
@@ -2351,7 +2799,7 @@ async function rescueWebUnlocked() {
 		const direct = nodeEntryFor(runtime)
 		if (isWindows) {
 			if (direct !== null) {
-				spawn(direct.command, direct.prefix.concat(['web', '--port', String(port), '--no-open']), {
+				spawn(direct.command, direct.prefix.concat(appArgs, ['--port', String(port), '--no-open']), {
 					cwd: homedir(), windowsHide: true, stdio, detached: true,
 				}).unref()
 			} else {
@@ -2359,12 +2807,12 @@ async function rescueWebUnlocked() {
 				const isBatch = /\.(cmd|bat)$/i.test(runtime.command)
 				const command = isBatch ? (process.env.ComSpec || 'cmd.exe') : runtime.command
 				const args = isBatch
-					? ['/c', runtime.command].concat(runtime.args, ['web', '--port', String(port), '--no-open'])
-					: runtime.args.concat(['web', '--port', String(port), '--no-open'])
+					? ['/c', runtime.command].concat(runtime.args, appArgs, ['--port', String(port), '--no-open'])
+					: runtime.args.concat(appArgs, ['--port', String(port), '--no-open'])
 				spawn(command, args, { cwd: homedir(), windowsHide: true, stdio, detached: true }).unref()
 			}
 		} else {
-			spawn(runtime.command, runtime.args.concat(['web', '--port', String(port), '--no-open']), {
+			spawn(runtime.command, runtime.args.concat(appArgs, ['--port', String(port), '--no-open']), {
 				cwd: homedir(), stdio, detached: true,
 			}).unref()
 		}
@@ -2385,7 +2833,7 @@ async function rescueWebUnlocked() {
 				+ '\n日志：' + logFile + npxHint,
 		}
 	}
-	writeRescueRegistry({ port, url, log: logFile, startedAt: new Date().toISOString() })
+	writeRescueRegistry({ port, url, log: logFile, startedAt: new Date().toISOString(), safe })
 	let authenticatedUrl = tokenizedUrl(port, logFile)
 	// node 启动后输出可能比 HTTP 就绪晚几十毫秒，给 token 最多 3 秒。
 	for (let attempt = 0; attempt < 10 && authenticatedUrl.indexOf('token=') < 0; attempt += 1) {
@@ -2397,7 +2845,7 @@ async function rescueWebUnlocked() {
 	} catch (error) { /* 浏览器打不开也不影响服务 */ }
 	const handoff = await writeHandoffReport()
 	const urlHint = writeUrlHint(authenticatedUrl)
-	const lines = ['网页版已启动：' + url]
+	const lines = [(safe ? '安全模式已启动：' : '网页版已启动：') + url]
 	if (urlHint !== null) lines.push('桌面上已写好地址：' + urlHint + '（浏览器没弹出来就手动复制它）')
 	lines.push(authenticatedUrl.indexOf('token=') >= 0
 		? '已用带 token 的地址打开浏览器（不带 token 的页面会报 Failed to fetch）。'
@@ -2408,9 +2856,11 @@ async function rescueWebUnlocked() {
 		lines.push('桌面上已生成交接报告：' + handoff)
 		lines.push('把它拖给网页版 DSH，让它按里面的问题清单接着修。')
 	}
-	lines.push('（以后再点「起网页版」会复用这个实例，不会新开。）')
+	if (safe) lines.push('安全模式使用官方 rescue profile（从 web 模板重建），不加载桌面 profile 的插件。')
+	lines.push('（以后再点同样的入口会复用这个实例，不会新开。）')
 	return {
 		ok: true,
+		safe,
 		url,
 		handoff,
 		urlFile: urlHint,
@@ -2637,6 +3087,8 @@ let runtimeCache = null
  *   - 都拿不到才退回 ~/.dsh/dsh-runtimes 的 runtime.json（桌面端更新后经常不刷新）。
  */
 function installedRuntime() {
+	const forced = process.env.DSH_DOCTOR_RUNTIME_VERSION
+	if (typeof forced === 'string' && EXACT_SEMVER_PATTERN.test(forced)) return { version: forced, source: 'env:DSH_DOCTOR_RUNTIME_VERSION', exact: true }
 	if (runtimeCache !== null && Date.now() - runtimeCache.at < 60000) return runtimeCache.value
 	let value = null
 	if (typeof process.resourcesPath === 'string' && process.resourcesPath.length > 0) {
@@ -2716,6 +3168,18 @@ function parsePartialSemver(text) {
  * 认不出的写法返回 null——宁可说"无法判定"，也不能瞎报不兼容。
  */
 function semverSatisfies(version, range) {
+	if (typeof range !== 'string') return null
+	const alternatives = range.trim().split(/\s*\|\|\s*/)
+	let unknown = false
+	for (const alternative of alternatives) {
+		const result = semverSatisfiesSingle(version, alternative)
+		if (result === true) return true
+		if (result === null) unknown = true
+	}
+	return unknown ? null : false
+}
+
+function semverSatisfiesSingle(version, range) {
 	const target = parseSemver(version)
 	if (target === null || typeof range !== 'string') return null
 	const text = range.trim()
@@ -2753,7 +3217,7 @@ function semverSatisfies(version, range) {
 			} else {
 				upper = [0, 0, partial.main[2] + 1]
 			}
-			ok = compareSemver(target, lower) >= 0 && compareSemver(target, { main: upper, pre: [] }) < 0
+			ok = compareSemver(target, lower) >= 0 && compareSemver(target, { main: upper, pre: partial.pre.length > 0 ? ['0'] : [] }) < 0
 		} else if (operator === '>=') {
 			ok = compareSemver(target, lower) >= 0
 		} else if (operator === '>') {
@@ -2836,6 +3300,8 @@ function checkBundleVersionSkew() {
 				continue
 			}
 			const requirementNames = Object.keys(unmet)
+			// 不兼容项由 checkPluginCompatibilityProtection 统一报告（含官方豁免状态与操作）。
+			if (requirementNames.length > 0) continue
 			if (requirementNames.length === 0) {
 				const declaredRanges = installed !== null && installed.peerDependencies !== undefined && installed.peerDependencies !== null
 					? Object.keys(installed.peerDependencies).filter(name => name !== '@deepseek-ai/dsh' && name.startsWith('@deepseek-ai/dsh-'))
@@ -3092,8 +3558,15 @@ async function checkUpdate() {
 
 /** 只允许打开本仓库的 Release 页面，避免变成任意 URL 的跳板。 */
 function openReleasePage(url) {
-	const target = String(url || RELEASES_URL)
-	if (!target.startsWith(RELEASES_URL)) return { ok: false, message: '只允许打开本仓库的 Release 页面。' }
+	const fallback = RELEASES_URL
+	let target = fallback
+	try {
+		const parsed = new URL(String(url || fallback))
+		if (parsed.protocol === 'https:' && parsed.hostname === 'github.com' && parsed.pathname.startsWith('/' + REPO + '/releases')) target = parsed.href
+		else return { ok: false, message: '只允许打开本仓库的 Release 页面。' }
+	} catch (error) {
+		return { ok: false, message: '下载页地址不合法。' }
+	}
 	openBrowser(target)
 	return { ok: true, message: '已在浏览器打开下载页：' + target }
 }
@@ -3432,7 +3905,7 @@ function writeAiReport(findingsParam) {
 /* ── HTTP 路由 ──────────────────────────────────────────────────────── */
 
 function send(res, status, payload) {
-	res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
+	res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' })
 	res.end(JSON.stringify(payload))
 }
 
@@ -3440,7 +3913,11 @@ async function readBody(req, limit = 16384) {
 	let body = ''
 	for await (const chunk of req) {
 		body += chunk
-		if (body.length > limit) break
+		if (body.length > limit) {
+			const error = new Error('请求体超过 ' + limit + ' 字节')
+			error.code = 'BODY_TOO_LARGE'
+			throw error
+		}
 	}
 	return body
 }
@@ -3530,6 +4007,25 @@ async function handle(req, res) {
 			send(res, 200, { ok: true, entries: readHistory(50) })
 			return
 		}
+		if (path === PREFIX + '/snapshots' && req.method === 'GET') {
+			send(res, 200, { ok: true, snapshots: listSnapshots(10) })
+			return
+		}
+		if (path === PREFIX + '/snapshot' && req.method === 'POST') {
+			const result = snapshotAllProfiles('manual')
+			appendHistory({ at: new Date().toISOString(), id: 'snapshot', ok: result.ok === true, changed: result.ok === true, message: result.message, backup: result.path || null })
+			send(res, 200, result)
+			return
+		}
+		if (path === PREFIX + '/snapshot/restore' && req.method === 'POST') {
+			const raw = await readBody(req)
+			let id = ''
+			try { const parsed = JSON.parse(raw); if (parsed !== null && typeof parsed.id === 'string') id = parsed.id } catch (error) { send(res, 400, { ok: false, message: '请求体不是合法 JSON' }); return }
+			const result = restoreSnapshot(id)
+			appendHistory({ at: new Date().toISOString(), id: 'snapshot-restore', ok: result.ok === true, changed: result.ok === true, message: result.message, backup: result.backup || null })
+			send(res, 200, result)
+			return
+		}
 		if (path === PREFIX + '/rescue' && req.method === 'POST') {
 			let result = null
 			try { result = await rescueWeb() } catch (error) {
@@ -3542,19 +4038,31 @@ async function handle(req, res) {
 			send(res, 200, result)
 			return
 		}
+		if (path === PREFIX + '/rescue/safe' && req.method === 'POST') {
+			let result = null
+			try { result = await rescueWeb({ safe: true }) } catch (error) {
+				result = { ok: false, message: String(error && error.message ? error.message : error) }
+			}
+			appendHistory({ at: new Date().toISOString(), id: 'rescue-safe', ok: result.ok === true, message: result.message, backup: null })
+			if (hostNotifyEnabled()) notify(result.ok === true ? '安全模式已启动 · DSH 私人医生' : '安全模式启动失败 · DSH 私人医生', String(result.message || '')).catch(() => {})
+			send(res, 200, result)
+			return
+		}
 		if (path === PREFIX + '/fix' && req.method === 'POST') {
 			const raw = await readBody(req)
 			let id = ''
 			let quiet = false
+			let params = null
 			try {
 				const parsed = JSON.parse(raw)
-				if (typeof parsed.id === 'string') id = parsed.id
+				if (parsed !== null && typeof parsed.id === 'string') id = parsed.id
 				if (parsed !== null && parsed.quiet === true) quiet = true
+				if (parsed !== null && parsed.params !== undefined) params = parsed.params
 			} catch (error) { send(res, 400, { ok: false, message: '请求体不是合法 JSON' }); return }
 			const fix = Object.prototype.hasOwnProperty.call(FIXES, id) ? FIXES[id] : null
 			if (typeof fix !== 'function') { send(res, 404, { ok: false, message: '未知的修复项：' + id }); return }
 			let result = null
-			try { result = await fix() } catch (error) {
+			try { result = await fix(params) } catch (error) {
 				result = { ok: false, message: String(error && error.message ? error.message : error) }
 			}
 			appendHistory({
@@ -3575,13 +4083,14 @@ async function handle(req, res) {
 		}
 		send(res, 404, { ok: false, message: 'not found' })
 	} catch (error) {
+		if (error && error.code === 'BODY_TOO_LARGE') { send(res, 413, { ok: false, message: String(error.message) }); return }
 		send(res, 500, { ok: false, message: String(error && error.message ? error.message : error) })
 	}
 }
 
 export const inject = ['workspaceRegistry']
 
-export { scan, readHistory, rescueWeb, buildAiReport, writeAiReport, checkUpdate, buildDiffReport, writeDiffReport, doctorSys, doctorSysPath, LOW_LABEL_PATTERN, sanitizeText, readAsarJson, compareSemver, semverSatisfies, unmetDshRequirements, fixIntegrityLabelOnPath, fixRestorePatchLayer, loadCheckPacks, validateCheckPack, matchPackRegex }
+export { scan, readHistory, rescueWeb, buildAiReport, writeAiReport, checkUpdate, buildDiffReport, writeDiffReport, doctorSys, doctorSysPath, LOW_LABEL_PATTERN, sanitizeText, readAsarJson, compareSemver, semverSatisfies, unmetDshRequirements, fixIntegrityLabelOnPath, fixRestorePatchLayer, loadCheckPacks, validateCheckPack, matchPackRegex, readCompatibility, setPluginVersionExemption, snapshotAllProfiles, listSnapshots, restoreSnapshot, checkRuntimePathDrift }
 
 export function applyFixById(id) {
 	const fix = Object.prototype.hasOwnProperty.call(FIXES, id) ? FIXES[id] : null
@@ -3595,6 +4104,7 @@ export function applyFixById(id) {
 
 export function apply(ctx) {
 	hostContext = ctx
+	try { ensureUpgradeSnapshot() } catch (error) { /* 快照失败不影响插件加载 */ }
 	ctx.inject(['webServer'], (scoped) => {
 		scoped.effect(() => scoped.webServer.register({
 			kind: 'prefix',

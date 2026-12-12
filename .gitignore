@@ -21,3 +21,4 @@ plugin/bin/
 # local test scratch dirs / ACL recovery evidence (never committed)
 .dsh-test-tmp/
 .dsh-acl-recovery/
+.dsh-build/

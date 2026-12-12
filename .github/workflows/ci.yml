@@ -40,6 +40,9 @@ jobs:
           node tests/compat-range.test.mjs
           node tests/acl-recovery.test.mjs
           node tests/check-pack.test.mjs
+          node tests/compat-protection.test.mjs
+          node tests/snapshot.test.mjs
+          node tests/runtime-drift.test.mjs
           node tests/file-fixes.test.mjs
           node tests/client-ui.test.mjs
       - name: CLI scan on a clean home

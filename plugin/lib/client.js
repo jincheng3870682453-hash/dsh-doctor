@@ -109,6 +109,7 @@ window.__ModuleLoader__.load({
 			envProfiles: 'profile',
 			envNode: 'Node',
 			envPacks: '检查包',
+			envSnapshots: '最近快照',
 			envPacksNone: '无',
 			footer: '只修改已知问题；每次修复先备份、改完复检，不动安装目录。',
 			errorLoad: '无法读取本机状态：{message}',
@@ -131,6 +132,20 @@ window.__ModuleLoader__.load({
 			toastUpdateFail: '检查更新失败：{message}',
 			toastRescueArmed: '仍有 {count} 项可自动修复。建议先执行「一键修复」；如需立即启动网页版，请在「工具」中确认。',
 			toastRescueFail: '网页版启动失败：{message}',
+			toastSafeRescueFail: '安全模式启动失败：{message}',
+			toastSnapshotOk: '快照已保存：{path}',
+			toastSnapshotFail: '快照失败：{message}',
+			toastRestoreOk: '快照已恢复：{message}',
+			toastRestoreFail: '恢复失败：{message}',
+			confirmAllowPlugin: '该插件声明的 DSH 依赖不满足当前内核，强制放行可能导致崩溃或数据丢失。确认允许运行？',
+			confirmRevokePlugin: '撤销后，该插件将在下次启动时被 DSH 兼容性预检禁用。确认撤销？',
+			confirmRestoreSnapshot: '将用最近快照覆盖 profile 配置文件；当前状态会另存为安全快照。确认恢复？',
+			confirmSafeRescue: '安全模式会从官方 web 模板重建 rescue profile，不加载桌面 profile 的插件。确认启动？',
+			snapshot: '升级前快照',
+			snapshotBusy: '快照中…',
+			restoreSnapshot: '恢复最近快照',
+			safeRescue: '安全模式启动',
+			safeRescueBusy: '启动安全模式…',
 			toastFixRequestFail: '修复请求失败：{message}',
 			ariaExpandSection: '展开{name}',
 			ariaCollapseSection: '收起{name}',
@@ -155,6 +170,8 @@ window.__ModuleLoader__.load({
 			fixRescueWeb: '启动网页版',
 			fixAutoDesktopLabel: '自动修桌面标签',
 			fixAutoProfileHostDup: '自动隔离宿主包',
+			fixAllowPluginVersion: '允许运行',
+			fixRevokePluginVersion: '撤销放行',
 		}
 
 		const en = {
@@ -241,6 +258,7 @@ window.__ModuleLoader__.load({
 			envProfiles: 'Profiles',
 			envNode: 'Node',
 			envPacks: 'Check packs',
+			envSnapshots: 'Latest snapshot',
 			envPacksNone: 'none',
 			footer: 'Only known issues are touched; every repair backs up first, verifies after, and never edits the install directory.',
 			errorLoad: 'Unable to read local state: {message}',
@@ -263,6 +281,20 @@ window.__ModuleLoader__.load({
 			toastUpdateFail: 'Update check failed: {message}',
 			toastRescueArmed: '{count} issues are still fixable. Try fixing them first; use the confirm button in Tools to start the web version anyway.',
 			toastRescueFail: 'Web version request failed: {message}',
+			toastSafeRescueFail: 'Safe mode failed: {message}',
+			toastSnapshotOk: 'Snapshot saved: {path}',
+			toastSnapshotFail: 'Snapshot failed: {message}',
+			toastRestoreOk: 'Snapshot restored: {message}',
+			toastRestoreFail: 'Restore failed: {message}',
+			confirmAllowPlugin: 'This plugin does not satisfy the current DSH peer requirements. Forcing it to run may cause crashes or data loss. Continue?',
+			confirmRevokePlugin: 'The plugin will be disabled by DSH compatibility preflight on next startup. Revoke the exemption?',
+			confirmRestoreSnapshot: 'Profile configuration files will be restored from the latest snapshot; the current state will be saved first. Continue?',
+			confirmSafeRescue: 'Safe mode rebuilds the official rescue profile from the web template and does not load desktop-profile plugins. Continue?',
+			snapshot: 'Pre-upgrade snapshot',
+			snapshotBusy: 'Saving snapshot…',
+			restoreSnapshot: 'Restore latest snapshot',
+			safeRescue: 'Start safe mode',
+			safeRescueBusy: 'Starting safe mode…',
 			toastFixRequestFail: 'Repair request failed: {message}',
 			ariaExpandSection: 'Expand {name}',
 			ariaCollapseSection: 'Collapse {name}',
@@ -287,6 +319,8 @@ window.__ModuleLoader__.load({
 			fixRescueWeb: 'Open web version',
 			fixAutoDesktopLabel: 'Auto-fix desktop labels',
 			fixAutoProfileHostDup: 'Auto-quarantine host packages',
+			fixAllowPluginVersion: 'Allow to run',
+			fixRevokePluginVersion: 'Revoke exemption',
 		}
 
 		function makeTranslator(dictionary) {
@@ -559,6 +593,8 @@ window.__ModuleLoader__.load({
 			'rescue-web': 'fixRescueWeb',
 			'auto-desktop-label': 'fixAutoDesktopLabel',
 			'auto-profile-host-dup': 'fixAutoProfileHostDup',
+			'allow-plugin-version': 'fixAllowPluginVersion',
+			'revoke-plugin-version': 'fixRevokePluginVersion',
 		}
 
 		function fixLabel(id, t) {
@@ -607,7 +643,10 @@ window.__ModuleLoader__.load({
 			openRelease: (url) => readJson('/dsh-doctor/update/open', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url }) }, 30000),
 			saveReport: () => readJson('/dsh-doctor/report/save', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }, 30000),
 			saveDiff: () => readJson('/dsh-doctor/diff/save', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }, 60000),
-			fix: (id, quiet) => readJson('/dsh-doctor/fix', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, quiet: quiet === true }) }, 120000),
+			fix: (id, quiet, params) => readJson('/dsh-doctor/fix', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, quiet: quiet === true, params }) }, 120000),
+			snapshot: () => readJson('/dsh-doctor/snapshot', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }, 60000),
+			restoreSnapshot: (id) => readJson('/dsh-doctor/snapshot/restore', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id }) }, 120000),
+			safeRescue: () => readJson('/dsh-doctor/rescue/safe', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }, 180000),
 		}
 		function failureText(reason) {
 			return String(reason && reason.message ? reason.message : reason)
@@ -791,6 +830,7 @@ window.__ModuleLoader__.load({
 			const [rescueArmed, setRescueArmed] = React.useState(false)
 			const [report, setReport] = React.useState(null)
 			const [reportBusy, setReportBusy] = React.useState(false)
+			const [snapBusy, setSnapBusy] = React.useState(false)
 			const [updateInfo, setUpdateInfo] = React.useState(null)
 			const [updateBusy, setUpdateBusy] = React.useState(false)
 			const [expanded, setExpanded] = React.useState({})
@@ -987,10 +1027,12 @@ window.__ModuleLoader__.load({
 					refresh(undefined, true)
 				})
 			}
-			const onFix = (fixId) => {
+			const onFix = (fixId, params) => {
 				if (typeof fixId !== 'string' || fixId.length === 0) return
+				if (fixId === 'allow-plugin-version' && typeof window !== 'undefined' && typeof window.confirm === 'function' && !window.confirm(t('confirmAllowPlugin'))) return
+				if (fixId === 'revoke-plugin-version' && typeof window !== 'undefined' && typeof window.confirm === 'function' && !window.confirm(t('confirmRevokePlugin'))) return
 				setPending(fixId)
-				api.fix(fixId).then((result) => {
+				api.fix(fixId, false, params).then((result) => {
 					const ok = result !== null && result.ok === true
 					const text = String(result !== null && result.message ? result.message : 'OK')
 					const backup = result !== null && typeof result.backup === 'string' ? result.backup : ''
@@ -1014,6 +1056,37 @@ window.__ModuleLoader__.load({
 					notifyStatusChanged()
 					refresh(true, true)
 				})
+			}
+			const onSnapshot = () => {
+				if (snapBusy) return
+				setSnapBusy(true)
+				api.snapshot().then((result) => {
+					const ok = result !== null && result.ok === true
+					showToast(ok, ok ? t('toastSnapshotOk', { path: String(result.path || '') }) : t('toastSnapshotFail', { message: String(result !== null && result.message ? result.message : 'unknown') }))
+					if (ok) refresh(true, true)
+				}, (reason) => showToast(false, t('toastSnapshotFail', { message: failureText(reason) }))).then(() => setSnapBusy(false))
+			}
+			const onRestoreSnapshot = () => {
+				const env = status !== null && status.environment !== undefined ? status.environment : null
+				const latest = env !== null && Array.isArray(env.snapshots) && env.snapshots.length > 0 ? env.snapshots[0] : null
+				if (latest === null || typeof latest.id !== 'string') { showToast(false, t('toastRestoreFail', { message: '没有可用快照' })); return }
+				if (typeof window !== 'undefined' && typeof window.confirm === 'function' && !window.confirm(t('confirmRestoreSnapshot'))) return
+				setSnapBusy(true)
+				api.restoreSnapshot(latest.id).then((result) => {
+					const ok = result !== null && result.ok === true
+					showToast(ok, ok ? t('toastRestoreOk', { message: String(result.message || '') }) : t('toastRestoreFail', { message: String(result !== null && result.message ? result.message : 'unknown') }))
+					if (ok) refresh(true, true)
+				}, (reason) => showToast(false, t('toastRestoreFail', { message: failureText(reason) }))).then(() => setSnapBusy(false))
+			}
+			const onSafeRescue = () => {
+				if (rescuing) return
+				if (typeof window !== 'undefined' && typeof window.confirm === 'function' && !window.confirm(t('confirmSafeRescue'))) return
+				setRescuing(true)
+				api.safeRescue().then((result) => {
+					const ok = result !== null && result.ok === true
+					const text = String(result !== null && result.message ? result.message : 'OK')
+					showToast(ok, ok ? text : t('toastSafeRescueFail', { message: text }), 'rescue')
+				}, (reason) => showToast(false, t('toastSafeRescueFail', { message: failureText(reason) }), 'rescue')).then(() => { setRescuing(false); notifyStatusChanged(); refresh(undefined, true) })
 			}
 			const onFixAll = () => {
 				if (fixAll !== null || loading) return
@@ -1132,7 +1205,7 @@ window.__ModuleLoader__.load({
 						className: 'dshdr-btn dshdr-btn-sm',
 						disabled: busy,
 						'aria-label': t('ariaFixItem', { name: String(item.title) }),
-						onClick: () => onFix(item.fixId),
+						onClick: () => onFix(item.fixId, item.params),
 					}, pending === item.fixId ? t('fixing') : t('fix')))
 				}
 				if (!fixable) {
@@ -1217,12 +1290,15 @@ window.__ModuleLoader__.load({
 					+ (failedCount > 0 ? ' · ' + t('historyFailCount', { count: failedCount }) : '')
 					+ (newest !== null ? ' · ' + t('historyLast', { time: relativeText(newest.at, t) }) : '')
 
+			const envSnapshots = env !== null && Array.isArray(env.snapshots) ? env.snapshots : []
+			const latestSnapshot = envSnapshots.length > 0 ? envSnapshots[0] : null
 			const envRows = env === null ? [] : [
 				h('div', { key: 'home', className: 'dshdr-kv' }, h('dt', null, t('envDshHome')), h('dd', null, String(env.dshHome))),
 				h('div', { key: 'desktop', className: 'dshdr-kv' }, h('dt', null, t('envDesktop')), h('dd', null, String(env.desktop))),
 				h('div', { key: 'profiles', className: 'dshdr-kv' }, h('dt', null, t('envProfiles')), h('dd', null, Array.isArray(env.profiles) ? env.profiles.join(t('listSeparator')) : '')),
 				h('div', { key: 'node', className: 'dshdr-kv' }, h('dt', null, t('envNode')), h('dd', null, String(env.node) + (env.electron ? ' · Electron ' + String(env.electron) : ''))),
 				h('div', { key: 'packs', className: 'dshdr-kv' }, h('dt', null, t('envPacks')), h('dd', null, Array.isArray(env.packs) && env.packs.length > 0 ? env.packs.join(t('listSeparator')) : t('envPacksNone'))),
+				h('div', { key: 'snapshots', className: 'dshdr-kv' }, h('dt', null, t('envSnapshots')), h('dd', null, latestSnapshot === null ? t('envPacksNone') : String(latestSnapshot.createdAt) + ' · ' + String(latestSnapshot.path))),
 			]
 
 			const toolButtons = [
@@ -1233,6 +1309,9 @@ window.__ModuleLoader__.load({
 						h('button', { type: 'button', className: 'dshdr-btn dshdr-btn-sm dshdr-btn-primary', onClick: onRescue, disabled: rescuing }, t('rescueConfirm')),
 						h('button', { type: 'button', className: 'dshdr-btn dshdr-btn-sm', onClick: () => { setRescueArmed(false); setToast(null) } }, t('cancel')))
 					: h('button', { key: 'rescue', type: 'button', className: 'dshdr-btn dshdr-btn-ghost', onClick: onRescue, disabled: rescuing }, rescuing ? t('rescueBusy') : t('rescue')),
+				h('button', { key: 'snapshot', type: 'button', className: 'dshdr-btn dshdr-btn-ghost', onClick: onSnapshot, disabled: snapBusy }, snapBusy ? t('snapshotBusy') : t('snapshot')),
+				h('button', { key: 'restore', type: 'button', className: 'dshdr-btn dshdr-btn-ghost', onClick: onRestoreSnapshot, disabled: snapBusy || latestSnapshot === null }, t('restoreSnapshot')),
+				h('button', { key: 'safe-rescue', type: 'button', className: 'dshdr-btn dshdr-btn-ghost', onClick: onSafeRescue, disabled: rescuing }, rescuing ? t('safeRescueBusy') : t('safeRescue')),
 				h('button', { key: 'diff', type: 'button', className: 'dshdr-btn dshdr-btn-ghost', onClick: onDiffReport }, t('diffReport')),
 				h('button', { key: 'notify', type: 'button', className: 'dshdr-btn dshdr-btn-ghost', onClick: onTestNotify }, t('testNotify')),
 			]

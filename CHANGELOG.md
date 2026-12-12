@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.15.0 — 2026-11-30
+
+- **DSH 0.3.0 兼容保护**：读取官方 `compatibility.json`，按 `engines.dsh` 或 DSH peer 范围判定已装插件；不满足当前内核的插件显示为「兼容保护」，可写入或撤销官方精确版本豁免（插件@版本 + DSH 版本），插件升级后重新判定并自动放行。
+- **升级快照与恢复**：启动时按 DSH 版本变化或每 6 小时自动备份 profile 的 `package.json`、`pnpm-lock.yaml`、`cordis.patch.yml`、`cordis.yml`、`compatibility.json`，附 SHA-256 与插件清单；保留最近 5 份，支持手动创建与恢复最近快照，恢复前自动再存一份安全快照。
+- **安全模式启动**：新增独立入口，调用官方 `dsh rescue --from-default-profile web`，从 web 模板重建 rescue profile，不加载桌面 profile 的插件。
+- **运行时路径漂移检查**：识别 `resources\runtime` 仍为空、实际 pnpm 已迁到用户目录 `dsh-runtimes` 的 DSH 0.3.0 更新器问题；只报告，不修改安装目录。
+- **输入边界加固**：检查包限制 64 个文件、拒绝符号链接与越界真实路径、读取路径限定在 DSH/桌面/profiles/sessions/APPDATA；JSON 文件上限 4 MiB；HTTP 请求体超限返回 413 并增加 `nosniff`/`no-referrer`；Release 链接按 GitHub 仓库路径白名单校验；worker 不再继承测试/监听类 `execArgv`。
+- **测试**：新增 `tests/compat-protection.test.mjs`、`tests/snapshot.test.mjs`、`tests/runtime-drift.test.mjs`，并扩展 `tests/check-pack.test.mjs` 的越界读取用例；全部接入 CI。
+- 兼容范围更新为 DSH 0.3.0-rc.1（本机 `@deepseek-ai/dsh-desktop`，Electron 44.11.5）。
+
 ## v0.14.14 — 2026-11-29
 
 - **面板重做，贴合 DSH 原生页面**：内容列 960px 居中、页头与内容列同宽同 inset、标题 20px + 说明 13px、28px 顶部留白、32px 分组间距，照宿主插件管理页排版；滚动后页头收成紧凑态并显示分隔线，拖动区用 `data-window-drag`。
