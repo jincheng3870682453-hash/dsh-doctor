@@ -1,7 +1,7 @@
 # DSH Doctor · 交接文档
 
 > 面向接手的 Agent / 维护者：本文档提供继续维护所需的背景信息，无需查阅历史对话记录。
-> 最后更新：2026-11-30 · 当前版本 **v0.15.0（待发布）** · 仓库：`github.com/jincheng3870682453-hash/dsh-doctor`
+> 最后更新：2026-12-12 · 当前版本 **v0.15.0** · 仓库：`github.com/jincheng3870682453-hash/dsh-doctor`
 
 ---
 
@@ -19,9 +19,9 @@ DSH 桌面端在 Windows 上可能引发若干系统状态级问题（典型问�
 
 | 项 | 值 |
 |---|---|
-| 最新 Release | `v0.14.14`（2026-11-29）；`v0.15.0` 已完成代码与本地验证，等待构建发布 |
-| 插件版本 | `plugin/package.json` → 0.15.0（本地待发布；npm latest 仍为 0.14.14） |
-| npm | latest **`dsh-doctor-plugin@0.14.14`**；0.15.0 发布需安全密钥 2FA，发布后核对 `npm view dsh-doctor-plugin version` |
+| 最新 Release | `v0.15.0`（2026-12-12 发布，4 个资产：exe / unix tar / 环境包 / SHA256SUMS；Release 正文已更新为正式公告） |
+| 插件版本 | `plugin/package.json` → 0.15.0（npm **已发布 0.15.0**，2026-12-12） |
+| npm | **`dsh-doctor-plugin@0.15.0`**（latest；tarball SHA-1 `c1bf79ea3f2150d7669b3cc0892b272e5c40f847`；11 个文件，含两个 worker 与引擎；包内引擎与发行 EXE 逐字节一致） |
 | 分支 | `main`（本地与远端内容一致；远端历史由 API 推送重写为单提交，本地提交前需 `git reset --soft origin/main` 对齐） |
 | CI | `.github/workflows/ci.yml`（三系统冒烟 + 集成 + 压力）、`build.yml`（构建 + 产物冒烟 + tag 自动发版） |
 | 桌面端运行时 | 本机 `D:\dsh`，DSH **0.3.0-rc.1**（`@deepseek-ai/dsh-desktop`），Electron 44.11.5（以运行时上下文为准） |

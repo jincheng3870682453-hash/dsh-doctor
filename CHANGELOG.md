@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.15.0 — 2026-11-30
+## v0.15.0 — 2026-12-12
 
 - **DSH 0.3.0 兼容保护**：读取官方 `compatibility.json`，按 `engines.dsh` 或 DSH peer 范围判定已装插件；不满足当前内核的插件显示为「兼容保护」，可写入或撤销官方精确版本豁免（插件@版本 + DSH 版本），插件升级后重新判定并自动放行。
 - **升级快照与恢复**：启动时按 DSH 版本变化或每 6 小时自动备份 profile 的 `package.json`、`pnpm-lock.yaml`、`cordis.patch.yml`、`cordis.yml`、`compatibility.json`，附 SHA-256 与插件清单；保留最近 5 份，支持手动创建与恢复最近快照，恢复前自动再存一份安全快照。
