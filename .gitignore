@@ -22,3 +22,4 @@ plugin/bin/
 .dsh-test-tmp/
 .dsh-acl-recovery/
 .dsh-build/
+%SystemDrive%/
