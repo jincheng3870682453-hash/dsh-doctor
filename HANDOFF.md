@@ -19,9 +19,10 @@ DSH 桌面端在 Windows 上可能引发若干系统状态级问题（典型问�
 
 | 项 | 值 |
 |---|---|
-| 最新 Release | `v0.15.0`（2026-12-12 发布，4 个资产：exe / unix tar / 环境包 / SHA256SUMS；v0.16.0 待发布） |
-| 插件版本 | `plugin/package.json` → 0.16.0（npm 待发布） |
-| npm | **`dsh-doctor-plugin@0.15.0`**（latest；tarball SHA-1 `c1bf79ea3f2150d7669b3cc0892b272e5c40f847`；11 个文件，含两个 worker 与引擎；包内引擎与发行 EXE 逐字节一致） |
+| 最新 Release | `v0.16.0`（2026-12-20 发布，4 个资产：exe / unix tar / 环境包 / SHA256SUMS；正文为正式公告；已下载复核：哈希与清单一致、`version` 输出 0.16.0） |
+| 插件版本 | `plugin/package.json` → 0.16.0（npm **待发布**：账号安全密钥型 2FA，需本人在交互终端完成 `npm publish --access public --auth-type=web`） |
+| npm | **`dsh-doctor-plugin@0.15.0`**（latest；v0.16.0 待补发。`npm pack --dry-run` 预演：12 个文件，含 `lib/profile-audit.mjs`，tarball SHA-1 `76c094a33d87cf6fdb961c4095e704f2803d5023`，包内引擎与发行 EXE 逐字节一致） |
+| 本地预览 | desktop profile 已装 0.16.0（12 个文件，引擎与新模块哈希一致）；0.15.0 回滚备份在 `.dsh-test-tmp/dsh-doctor-plugin-0.15.0-backup` |
 | 分支 | `main`（本地与远端内容一致；远端历史由 API 推送重写为单提交，本地提交前需 `git reset --soft origin/main` 对齐） |
 | CI | `.github/workflows/ci.yml`（三系统冒烟 + 集成 + 压力）、`build.yml`（构建 + 产物冒烟 + tag 自动发版） |
 | 桌面端运行时 | 本机 `D:\dsh`，DSH **0.3.0-rc.1**（`@deepseek-ai/dsh-desktop`），Electron 44.11.5（以运行时上下文为准） |
@@ -269,7 +270,7 @@ bash tools/package-unix.sh          # Unix 包
 
 网络不稳定时 `github.com:443` 直连时好时坏（2026-11-21 实测：push main 成功、几分钟后 push tag 超时；2026-11-22 直连恢复正常）。因此：
 
-1. **先尝试直连**：`git push origin main` / `git push origin v0.15.0`；
+1. **先尝试直连**：`git push origin main` / `git push origin v0.16.0`；
 2. **直连超时则使用 REST API**（`api.github.com` 一直可达）：
    - 推送 main：`node tools/push.mjs`（需 `GH_TOKEN`）；
    - 创建 tag（必须基于【远端】main 的 sha，避免 API 推送造成分叉）：
@@ -293,7 +294,7 @@ $sha = (Invoke-RestMethod -Uri 'https://api.github.com/repos/jincheng3870682453-
 | macOS / Linux 未实机验证 | 仅 Windows 真机运行过 | 寻找真机运行 Unix 包，补充 CI 覆盖不到的部分 |
 | 升级官方插件会带回宿主包副本 | 本次将 subagent 插件从 rc.1 升级到 rc.3 后，profile 中出现 `schemastery` 副本（本工具即时报告 `profile-host-duplicate`） | 安装或升级插件后立即执行一次检查；使用 `profile-host-dup` 修复 |
 | 疑似问题清单 | `bugs/unverified.md` 12 条待复现（第三方 id 漂移、npm 安装后未启用、macOS 包、锁竞态等） | 获得现场证据后按图鉴格式转为正式条目 |
-| npm 发布流程（可复用） | 账号使用**安全密钥型 2FA**：非 TTY 下 npm 隐藏认证 URL，必须使用持久终端执行 `npm publish --access public --auth-type=web`，按 ENTER 打开浏览器完成安全密钥验证 | 记录：旧账号 `jinchengszj` 被冻结（未解冻不影响发布）；发布账号 `jinchengszj123`；`npm pack --dry-run` 必须包含 `lib/scan-worker.mjs` 与 `lib/pack-regex-worker.mjs`（11 文件，含 `bin/doctor-sys.exe`） |
+| npm 发布流程（可复用） | 账号使用**安全密钥型 2FA**：非 TTY 下 npm 隐藏认证 URL，必须使用持久终端执行 `npm publish --access public --auth-type=web`，按 ENTER 打开浏览器完成安全密钥验证 | 记录：旧账号 `jinchengszj` 被冻结（未解冻不影响发布）；发布账号 `jinchengszj123`；`npm pack --dry-run` 必须包含 `lib/scan-worker.mjs`、`lib/pack-regex-worker.mjs` 与 `lib/profile-audit.mjs`（12 文件，含 `bin/doctor-sys.exe`） |
 | 自动更新只打开下载页 | 不自动替换（link 安装也无法替换） | 可考虑 zip 下载覆盖与重启提示 |
 | 外部守护未集成 | `tools/watch.mjs` 需手动运行（v0.12.0 起气泡优先通过引擎 notify） | 实现安装向导（自启/托盘/卸载） |
 | AUMID 原生通知 | host 仅能由渲染层发送；DSH 完全退出时没有通知 | `doctor-sys.exe notify` 原语 + watch.mjs 已接入（v0.12.0）；沙箱内被 UIPI 拒绝，如实返回 shown:false |
