@@ -34,6 +34,10 @@
 | 插件版本与运行时 | `bundle-version-skew`、`runtime-metadata-stale` | 支持 | 支持 | 不支持 |
 | 僵尸进程 / 逃生登记 | `zombie-dsh-process`、`rescue-instance-dead` | 支持 | 由菜单与逃生流程处理 | 提供进程 / 端口原语，无对应 finding |
 | 崩溃日志 | `desktop-crash-logs` | 支持 | 支持 | 支持 |
+| Profile 启动审计 | `profile-entry-unresolvable`、`profile-bundle-missing` | 支持 | 不支持 | 不支持 |
+| Profile 配置塌陷 | `profile-config-wiped` | 支持 | 不支持 | 不支持 |
+| 本地 provider 与档位 | `local-provider-offline`、`reasoning-effort-unsupported` | 支持 | 不支持 | 不支持 |
+| 运行期占用与插件指纹 | `host-cpu-saturated`、`known-plugin-loop` | 支持 | 不支持 | 不支持 |
 
 ## 3. 修复覆盖与恢复语义
 
@@ -51,6 +55,9 @@
 | `clear-cookies` | 只报告体积并指引 EXE | 先确认指定 DSH 进程已退出，备份后删除 | 不支持 |
 | `reap-zombies` | 复核进程命令行与端口后终止，**不可回滚** | 不支持独立 ID | 提供 `proc-kill-tree` 原语，**不可回滚** |
 | `refresh-shell` | 发送 Explorer 刷新通知，**不可回滚** | ACL 修复后可结束 Explorer，**不可回滚** | 提供 `shell-refresh` 原语 |
+| `disable-profile-entry` | 备份、改一处、逐字复检，失败按原字节回滚 | 不支持 | 不支持 |
+| `restore-profile-snapshot` | 恢复前另存安全快照，恢复后逐字比对 | 已有独立的快照恢复流程 | 不支持 |
+| `remap-reasoning-effort` | 备份、改一处、逐字复检，失败按原字节回滚 | 不支持 | 不支持 |
 
 ## 4. 共同边界
 

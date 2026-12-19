@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.16.0 — 2026-12-20
+
+- **启动审计失败检查**：读宿主 `resources/app.asar` 的头部索引，列出本版真实带有的包名，逐条核对 profile patch 层里启用条目的 `name`。包在宿主与 profile `node_modules` 中都不存在时判定为「启动审计必然失败」——别的平台专属条目留在本机就属于这一类，宿主会判定「1 entry did not activate」并 `exit 1`，桌面版直接崩溃。可一键把该条目标记为 `disabled`（备份 → 只改这一处 → 逐字复检 → 失败按原字节回滚）。宿主包集合读不出来时直接不报。
+- **配置塌陷检查**：当前 patch 层条目数与 `package.json` bundles 相对最近一份快照大幅缩水时判定为「配置被批量清空」。批量关闭插件一类动作会把 profile 打残（预设 id 还在会话里、注册表里已经没了，表现为 `Unknown agent preset`、本地 provider 消失、MCP 全失效）。可一键从快照恢复：先另存安全快照，再恢复 `cordis.patch.yml` 与 `package.json`，恢复后逐字比对。
+- **本地 provider 连通性**：解析 patch 层里所有 provider 的 `baseURL`，挑出回环地址逐个探测端口。只看本机自建端点，云端地址不可达不归这条管。端口没人监听时报出端点与涉及模型（请求会一直 503），但不代用户拉起模型服务。
+- **推理档位兼容检查**：本地 provider 的档位映射里出现 `max: max` 时判定为命中——本地 chat template 通常只认 `low` / `high` / `xhigh`，发 `max` 会每轮 400。云端 provider（如 NVIDIA NIM）实测支持 `max`，因此不检查。可一键改写成 `max: xhigh`，UI 上仍显示 Max，默认模型的 `reasoningEffort` 一并改掉。
+- **宿主占用与已知缺陷插件**：1.5 秒采样里宿主吃掉超过 1.2 秒 CPU 时间即判定占满一个核（界面整体无响应）；已知缺陷插件表留源码指纹，认出来直接点名，不用再现场做 CPU 剖析。第三方代码不改，只报告并指向上游仓库。
+- **profile bundle 缺失检查**：`package.json` 登记的 bundle 解析不出来时报出（启动时会被跳过，相关功能不会出现），只报告不自动删。
+- **测试**：新增 `tests/profile-audit.test.mjs`（解析、可解析性、配置塌陷、端点离线、档位映射、已知缺陷指纹，以及三项修复的备份 / 复检 / 回滚 / 越界拒绝），并新增 `plugin/lib/profile-audit.mjs` 纯解析模块；两者接入 CI。
+- **文档**：新增 bug 图鉴 17–21（启动审计失败、配置被批量清空、本地服务未启动、推理档位 400、插件刷新循环），修复目录与三套实现能力矩阵同步更新。
+- 本版新增的七条检查目前只在 JS 实现（插件面板与 Node CLI）生效，Windows 急救 EXE 尚未覆盖。
+
 ## v0.15.0 — 2026-12-12
 
 - **DSH 0.3.0 兼容保护**：读取官方 `compatibility.json`，按 `engines.dsh` 或 DSH peer 范围判定已装插件；不满足当前内核的插件显示为「兼容保护」，可写入或撤销官方精确版本豁免（插件@版本 + DSH 版本），插件升级后重新判定并自动放行。

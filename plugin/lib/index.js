@@ -20,6 +20,7 @@ import * as zlib from 'node:zlib'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { Worker } from 'node:worker_threads'
+import { parsePatchEntries, isEntryActive, parseProviders, parseAgentDefault, loopbackEndpoint, disableEntry, remapEffort, setEntryField } from './profile-audit.mjs'
 
 const requireFromHere = createRequire(import.meta.url)
 
@@ -1694,6 +1695,523 @@ function checkRuntimePathDrift(entryOverride) {
 
 /* ── 汇总 ───────────────────────────────────────────────────────────── */
 
+/* ── 启动审计与运行期新坑（v0.16.0）────────────────────────────────── */
+
+/**
+ * 宿主 app.asar 里能解析到的包名集合。
+ * 读不到就返回 null：宿主包集合是"这条目到底能不能加载"的判据，
+ * 拿不到判据时宁可不报，也不能拿过期数据误报。
+ */
+let hostPackageCache = { at: 0, names: null }
+
+function hostAsarPath() {
+	if (typeof process.resourcesPath === 'string' && process.resourcesPath.length > 0) {
+		const candidate = join(process.resourcesPath, 'app.asar')
+		if (existsSync(candidate)) return candidate
+	}
+	const entry = windowsDesktopEntry()
+	if (entry !== null && entry.installDir.length > 0) {
+		const candidate = join(entry.installDir, 'resources', 'app.asar')
+		if (existsSync(candidate)) return candidate
+	}
+	return null
+}
+
+/** asar 目录树里凡是 node_modules 下的包都记下来（包名 = 最后一段 node_modules 之后）。 */
+function collectAsarPackages(node, prefix, out) {
+	for (const [name, child] of Object.entries(node.files || {})) {
+		const next = prefix === '' ? name : prefix + '/' + name
+		if (child.files) { collectAsarPackages(child, next, out); continue }
+		if (name !== 'package.json') continue
+		const marker = 'node_modules/'
+		const index = next.lastIndexOf(marker)
+		if (index < 0) continue
+		const tail = next.slice(index + marker.length)
+		if (!tail.endsWith('/package.json')) continue
+		out.add(tail.slice(0, -'/package.json'.length))
+	}
+}
+
+function hostPackageNames() {
+	if (hostPackageCache.names !== null && Date.now() - hostPackageCache.at < 60000) return hostPackageCache.names
+	hostPackageCache = { at: Date.now(), names: null }
+	const asarPath = hostAsarPath()
+	if (asarPath === null) return null
+	let fd
+	try {
+		fd = openSync(asarPath, 'r')
+		const head = Buffer.alloc(16)
+		if (readSync(fd, head, 0, 16, 0) !== 16 || head.readUInt32LE(0) !== 4) return null
+		const jsonLength = head.readUInt32LE(12)
+		if (!(jsonLength > 0 && jsonLength <= 64 * 1024 * 1024)) return null
+		const buffer = Buffer.alloc(jsonLength)
+		if (readSync(fd, buffer, 0, jsonLength, 16) !== jsonLength) return null
+		const header = JSON.parse(buffer.toString('utf8'))
+		const collected = new Set()
+		collectAsarPackages(header, '', collected)
+		hostPackageCache = { at: Date.now(), names: collected }
+		return collected
+	} catch (error) {
+		return null
+	} finally {
+		try { if (fd !== undefined) closeSync(fd) } catch (error) { /* ignore */ }
+	}
+}
+
+/** 这个包能不能被解析出来：宿主 app.asar 里有，或者 profile 自己装了。 */
+function packageResolves(packageName, profileDir, hostNames) {
+	if (typeof packageName !== 'string' || packageName.length === 0) return true
+	if (hostNames !== null && hostNames.has(packageName)) return true
+	try {
+		if (existsSync(join(profileDir, 'node_modules', ...packageName.split('/')))) return true
+	} catch (error) { /* 路径不合法就当解析不了 */ }
+	return false
+}
+
+/** 崩溃日志里"条目加载失败"的记录：{ entryId, packageName, file, at } */
+function crashImportFailures() {
+	const dir = crashLogDir()
+	const out = []
+	let names = []
+	try { names = readdirSync(dir).filter(name => name.startsWith('crash-') && name.endsWith('.log')).sort().reverse() } catch (error) { return out }
+	for (const name of names) {
+		const file = join(dir, name)
+		let text = ''
+		try { text = readFileSync(file, 'utf8') } catch (error) { continue }
+		const pattern = /([A-Za-z0-9._-]+) \(([^)]+)\): failed to import:/g
+		let matched = null
+		while ((matched = pattern.exec(text)) !== null) {
+			out.push({
+				entryId: matched[1],
+				packageName: matched[2],
+				file,
+				at: name.replace(/^crash-/, '').replace(/\.log$/, ''),
+			})
+		}
+	}
+	return out
+}
+
+/** profile package.json 里登记的 bundle 数量。 */
+function bundleCount(manifest) {
+	if (!isPlainObject(manifest)) return 0
+	const profile = isPlainObject(manifest.dsh) ? manifest.dsh.profile : null
+	if (!isPlainObject(profile) || !Array.isArray(profile.bundles)) return 0
+	return profile.bundles.length
+}
+
+/**
+ * 条目指向的包根本不存在 → 启动审计必然失败 → 宿主 exit 1 → 桌面版崩溃。
+ * 典型场景：patch 层里留着别的平台专属条目（Windows 上没有 cua-macos 这种包）。
+ */
+function resolveHostNames(options) {
+	if (options !== null && typeof options === 'object' && options.hostNames instanceof Set) return options.hostNames
+	return hostPackageNames()
+}
+
+function checkProfileEntryUnresolvable(options) {
+	const findings = []
+	const hostNames = resolveHostNames(options)
+	if (hostNames === null) return findings
+	if (!existsSync(profilesRoot())) return findings
+	const failures = crashImportFailures()
+	for (const profileName of readDirNames(profilesRoot())) {
+		const profileDir = join(profilesRoot(), profileName)
+		const patchFile = join(profileDir, 'cordis.patch.yml')
+		let text = ''
+		try { text = readFileSync(patchFile, 'utf8') } catch (error) { continue }
+		for (const entry of parsePatchEntries(text)) {
+			if (!isEntryActive(entry)) continue
+			if (entry.name === '') continue
+			if (packageResolves(entry.name, profileDir, hostNames)) continue
+			const evidence = failures.find(item => item.packageName === entry.name || item.entryId === entry.id)
+			const item = finding(
+				'profile-entry-unresolvable',
+				'high',
+				'启动审计会失败：' + entry.id,
+				'profile「' + profileName + '」的 patch 层启用了条目 ' + entry.id + '（包 ' + entry.name + '），'
+					+ '但这个包在宿主 app.asar 和 profile 的 node_modules 里都不存在——别的平台专属的包留在本机就是这样。'
+					+ 'DSH 启动审计会判定「1 entry did not activate」，宿主直接退出 1，桌面版跟着崩溃。'
+					+ (evidence !== undefined ? '崩溃日志里已有同款记录：' + evidence.file + '（' + evidence.at + '）。' : '')
+					+ '可一键把该条目标记为 disabled，或装上对应包。',
+				patchFile,
+				'disable-profile-entry')
+			item.params = { profile: profileName, entryId: entry.id, packageName: entry.name }
+			findings.push(item)
+		}
+	}
+	return findings
+}
+
+/** profile 登记的 bundle 解析不了：这一条不会激活，功能随之缺失。 */
+function checkProfileBundleMissing(options) {
+	const findings = []
+	const hostNames = resolveHostNames(options)
+	if (hostNames === null) return findings
+	if (!existsSync(profilesRoot())) return findings
+	for (const profileName of readDirNames(profilesRoot())) {
+		const profileDir = join(profilesRoot(), profileName)
+		const manifestFile = join(profileDir, 'package.json')
+		const manifest = readJson(manifestFile)
+		if (!isPlainObject(manifest)) continue
+		const profile = isPlainObject(manifest.dsh) ? manifest.dsh.profile : null
+		if (!isPlainObject(profile) || !Array.isArray(profile.bundles)) continue
+		for (const bundle of profile.bundles) {
+			if (typeof bundle !== 'string' || bundle.length === 0) continue
+			if (packageResolves(bundle, profileDir, hostNames)) continue
+			findings.push(finding(
+				'profile-bundle-missing',
+				'medium',
+				'profile 登记的 bundle 解析不了：' + bundle,
+				'profile「' + profileName + '」的 package.json 登记了 ' + bundle + '，但宿主 app.asar 和 profile 的 node_modules 里都没有它。'
+					+ '启动审计会跳过这一条，相关功能不会出现。要么装上这个包，要么从 package.json 的 bundles 里删掉它。',
+				manifestFile,
+				null))
+		}
+	}
+	return findings
+}
+
+/**
+ * 配置被"批量清空/覆写"：当前 patch 层与 bundles 相对最近一份快照大幅缩水。
+ * 典型场景：排查故障时点过"强制关闭所有插件"，profile 被打残（预设丢失、provider 消失）。
+ */
+function checkProfileConfigWiped() {
+	const findings = []
+	const snapshots = listSnapshots(1)
+	if (snapshots.length === 0) return findings
+	const snapshot = snapshots[0]
+	if (!existsSync(profilesRoot())) return findings
+	for (const profileName of readDirNames(profilesRoot())) {
+		const profileDir = join(profilesRoot(), profileName)
+		const source = join(snapshot.path, 'profiles', profileName)
+		if (!existsSync(source)) continue
+		const currentBundles = bundleCount(readJson(join(profileDir, 'package.json')))
+		const snapshotBundles = bundleCount(readJson(join(source, 'package.json')))
+		let currentEntries = 0
+		let snapshotEntries = 0
+		try { currentEntries = parsePatchEntries(readFileSync(join(profileDir, 'cordis.patch.yml'), 'utf8')).length } catch (error) { currentEntries = 0 }
+		try { snapshotEntries = parsePatchEntries(readFileSync(join(source, 'cordis.patch.yml'), 'utf8')).length } catch (error) { snapshotEntries = 0 }
+		const bundlesCollapsed = snapshotBundles >= 8 && currentBundles <= Math.max(2, Math.floor(snapshotBundles / 2))
+		const entriesCollapsed = snapshotEntries >= 8 && currentEntries <= Math.max(3, Math.floor(snapshotEntries / 2))
+		if (!bundlesCollapsed && !entriesCollapsed) continue
+		const item = finding(
+			'profile-config-wiped',
+			'high',
+			'profile 配置疑似被批量清空：' + profileName,
+			'最近一份快照（' + snapshot.id + '，' + snapshot.createdAt + '）里这个 profile 有 '
+				+ snapshotBundles + ' 个 bundle、' + snapshotEntries + ' 个 patch 条目；现在只剩 '
+				+ currentBundles + ' 个 bundle、' + currentEntries + ' 个 patch 条目。'
+				+ '这种程度的缩水通常不是正常编辑造成的——"强制关闭所有插件"一类动作会把 profile 打残，'
+				+ '表现为预设找不到（Unknown agent preset）、本地 provider 消失、MCP 全部失效。'
+				+ '可从这份快照恢复；恢复后若插件实体缺失，再执行 pnpm install --no-frozen-lockfile 重装。',
+			profileDir,
+			'restore-profile-snapshot')
+		item.params = { profile: profileName, snapshotId: snapshot.id }
+		findings.push(item)
+	}
+	return findings
+}
+
+/** 本机自建端点没在监听：走这个 provider 的请求全部 503。 */
+function checkLocalProviderOffline(options) {
+	const findings = []
+	const probe = options !== null && typeof options === 'object' && typeof options.portInUse === 'function' ? options.portInUse : portInUse
+	if (!existsSync(profilesRoot())) return findings
+	for (const profileName of readDirNames(profilesRoot())) {
+		const profileDir = join(profilesRoot(), profileName)
+		const patchFile = join(profileDir, 'cordis.patch.yml')
+		let text = ''
+		try { text = readFileSync(patchFile, 'utf8') } catch (error) { continue }
+		for (const provider of parseProviders(text)) {
+			const endpoint = loopbackEndpoint(provider.baseURL)
+			if (endpoint === null) continue
+			if (probe(endpoint.port)) continue
+			const models = provider.models.map(model => model.id).filter(id => id !== '')
+			findings.push(finding(
+				'local-provider-offline',
+				'medium',
+				'本地模型服务没在跑：' + endpoint.host + ':' + endpoint.port,
+				'profile「' + profileName + '」的 provider「' + provider.provider + '」指向 ' + provider.baseURL
+					+ '，但这个端口现在没有进程在监听。选这个 provider 的模型时，DSH 会一直收到 503（Loading model）。'
+					+ (models.length > 0 ? '涉及的模型：' + models.join('、') + '。' : '')
+					+ '先把本地模型服务起起来，再重开会话。',
+				patchFile,
+				null))
+		}
+	}
+	return findings
+}
+
+/**
+ * 本地 provider 把 max 档映射到 max：llama.cpp 系列的 chat template 只认 low/high/xhigh，
+ * 于是每一轮都 400。NVIDIA 这类云端接口支持 max，不能一概而论，所以只看本机自建端点。
+ */
+function checkReasoningEffortCompatibility() {
+	const findings = []
+	if (!existsSync(profilesRoot())) return findings
+	for (const profileName of readDirNames(profilesRoot())) {
+		const profileDir = join(profilesRoot(), profileName)
+		const patchFile = join(profileDir, 'cordis.patch.yml')
+		let text = ''
+		try { text = readFileSync(patchFile, 'utf8') } catch (error) { continue }
+		const defaults = parseAgentDefault(text)
+		for (const provider of parseProviders(text)) {
+			const endpoint = loopbackEndpoint(provider.baseURL)
+			if (endpoint === null) continue
+			for (const model of provider.models) {
+				if (model.efforts.max === undefined || model.efforts.max !== 'max') continue
+				const alsoDefault = defaults !== null && defaults.reasoningEffort === 'max' && defaults.model === model.id
+				const item = finding(
+					'reasoning-effort-unsupported',
+					'medium',
+					'本地模型的 max 档不被 chat template 支持：' + provider.provider + ' / ' + model.id,
+					'profile「' + profileName + '」里 ' + provider.provider + ' 的 ' + model.id + ' 把 max 档映射到 max，'
+						+ '本机自建端点（' + provider.baseURL + '）的 chat template 通常只认 low / high / xhigh，'
+						+ '直接发 max 会每一轮都收到 400：reasoning_effort [max] is not supported by the chat template。'
+						+ 'UI 上仍然显示 Max、实际发 xhigh 即可。'
+						+ (alsoDefault ? '默认模型的 reasoningEffort 也还是 max，会一并改掉。' : ''),
+					patchFile,
+					'remap-reasoning-effort')
+				item.params = { profile: profileName, provider: provider.provider, model: model.id, effort: 'max', to: 'xhigh', alsoDefault }
+				findings.push(item)
+			}
+		}
+	}
+	return findings
+}
+
+/** 把 CPU 采样结果翻译成结论：单核被占满就是界面卡死的信号。 */
+function hostCpuFindings(rows) {
+	const findings = []
+	for (const row of rows) {
+		if (row === null || typeof row !== 'object') continue
+		const delta = Number(row.delta)
+		if (!Number.isFinite(delta) || delta < 1.2) continue
+		findings.push(finding(
+			'host-cpu-saturated',
+			'high',
+			'宿主进程占满一个 CPU 核：' + String(row.name || ''),
+			'1.5 秒采样里 ' + String(row.name || '宿主') + '（PID ' + String(row.id || '?') + '）吃掉了 '
+				+ String(delta) + ' 秒 CPU 时间，也就是把一整个核占满了。这种情况下界面会整体无响应。'
+				+ '常见原因是某个第三方插件的刷新循环——先看「已知缺陷插件」那一条，再考虑用 CDP 采样定位到具体调用栈。',
+			String(row.path || ''),
+			null))
+	}
+	return findings
+}
+
+/** 宿主进程占满一个 CPU 核：界面多半已经卡住。 */
+function checkHostCpuSaturation() {
+	const findings = []
+	if (!isWindows) return findings
+	const entry = windowsDesktopEntry()
+	const installDir = entry !== null ? entry.installDir : ''
+	const filter = installDir.length > 0
+		? "$_.Path -like '" + installDir.replace(/'/g, "''") + "*'"
+		: "$_.ProcessName -like '*DeepSeek*'"
+	const script = "$ErrorActionPreference = 'SilentlyContinue'; "
+		+ '$targets = Get-Process | Where-Object { ' + filter + ' } | Select-Object -First 8; '
+		+ '$rows = @(); foreach ($p in $targets) { $t0 = $p.TotalProcessorTime.TotalSeconds; '
+		+ 'Start-Sleep -Milliseconds 1500; $p.Refresh(); $t1 = $p.TotalProcessorTime.TotalSeconds; '
+		+ '$rows += [pscustomobject]@{ id = $p.Id; name = $p.ProcessName; path = $p.Path; delta = [math]::Round($t1 - $t0, 3) } }; '
+		+ '$rows | ConvertTo-Json -Compress'
+	const result = powershell(script, 30000)
+	if (result.ok !== true || result.out.length === 0) return findings
+	let parsed = null
+	try { parsed = JSON.parse(result.out) } catch (error) { return findings }
+	return hostCpuFindings(Array.isArray(parsed) ? parsed : [parsed])
+}
+
+/** 已经踩过的第三方插件缺陷：留指纹，下次重装插件后一眼认出来。 */
+const KNOWN_PLUGIN_DEFECTS = [
+	{
+		package: 'dsh-our-free-model',
+		file: 'index.js',
+		pattern: /^[ \t]*let\s+nativeModelTraeMaxContext[ \t]*$/m,
+		title: 'dsh-our-free-model 里有已知的无限刷新缺陷',
+		detail: '插件把 nativeModelTraeMaxContext 声明成了没有初始值的 let。'
+			+ '本机没有 TRAE 账号时这个缓存永远是 undefined，于是每次比对都判定"需要刷新"，'
+			+ 'refresh 触发 emitTopology 又绕回来重新比对——形成死循环，宿主吃满一个 CPU 核，界面整体无响应。'
+			+ '修法：把声明改成 let nativeModelTraeMaxContext = readNativeTraeMaxContext()。'
+			+ '插件装在 node_modules 里，重装会被覆盖，最终要提交到上游仓库 Ebony-Vinyl/dsh-our-free-model。',
+	},
+]
+
+function checkKnownPluginDefects() {
+	const findings = []
+	if (!existsSync(profilesRoot())) return findings
+	for (const profileName of readDirNames(profilesRoot())) {
+		const profileDir = join(profilesRoot(), profileName)
+		for (const defect of KNOWN_PLUGIN_DEFECTS) {
+			const file = join(profileDir, 'node_modules', ...defect.package.split('/'), defect.file)
+			let text = ''
+			try { text = readFileSync(file, 'utf8') } catch (error) { continue }
+			if (!defect.pattern.test(text)) continue
+			findings.push(finding('known-plugin-loop', 'high', defect.title, defect.detail, file, null))
+		}
+	}
+	return findings
+}
+
+/* ── 新增修复（v0.16.0）──────────────────────────────────────────────── */
+
+/** 把 patch 层里的某一条标记成 disabled：先备份，再改一处，最后逐字复检。 */
+function fixDisableProfileEntry(params) {
+	const profile = params !== null && typeof params === 'object' && typeof params.profile === 'string' ? params.profile : ''
+	const entryId = params !== null && typeof params === 'object' && typeof params.entryId === 'string' ? params.entryId : ''
+	if (profile.length === 0 || entryId.length === 0) {
+		// 不带参数 = 把所有解析不了的条目都禁掉（面板「一键修复全部」走这条路）。
+		const targets = checkProfileEntryUnresolvable()
+		if (targets.length === 0) return { ok: true, unchanged: true, message: '没有解析不了的条目，无需处理。' }
+		const done = []
+		for (const item of targets) {
+			const result = disableProfileEntryOne(item.params.profile, item.params.entryId)
+			if (result.ok === true) done.push(item.params.entryId)
+		}
+		return { ok: true, verified: true, message: '已禁用 ' + done.length + ' 个解析不了的条目：' + (done.length > 0 ? done.join('、') : '（均未成功）') + '。完全退出并重新打开 DSH 后生效。' }
+	}
+	return disableProfileEntryOne(profile, entryId)
+}
+
+function disableProfileEntryOne(profile, entryId) {
+	if (!/^[A-Za-z0-9._-]+$/.test(profile) || entryId.length === 0) return { ok: false, message: '参数不合法（profile 或条目 id）。' }
+	const profileDir = join(profilesRoot(), profile)
+	if (!isPathInside(profileDir, profilesRoot())) return { ok: false, message: 'profile 路径越界。' }
+	const patchFile = join(profileDir, 'cordis.patch.yml')
+	let original = null
+	try { original = readFileSync(patchFile) } catch (error) { return { ok: false, message: '读取 patch 层失败：' + String(error && error.message ? error.message : error) } }
+	const edited = disableEntry(original.toString('utf8'), entryId)
+	if (edited.ok !== true) return { ok: false, message: edited.reason }
+	if (edited.changed !== true) return { ok: true, unchanged: true, message: '条目 ' + entryId + ' 已经是 disabled，无需改动。' }
+	const stamp = Date.now()
+	const backup = join(backupDir(), 'patch-' + stamp + '-' + randomBytes(4).toString('hex') + '-' + profile)
+	mkdirp(backup)
+	writeFileSync(join(backup, 'original.yml'), original)
+	const sibling = patchFile + '.bak-' + stamp
+	try { writeFileSync(sibling, original) } catch (error) { /* 同目录备份写不了也继续，备份目录里还有一份 */ }
+	try {
+		writeFileAtomic(patchFile, edited.text)
+		const after = readFileSync(patchFile, 'utf8')
+		if (after !== edited.text) throw new Error('写回后内容与预期不一致')
+		const entry = parsePatchEntries(after).find(item => item.id === entryId)
+		if (entry === undefined || entry.disabled !== true) throw new Error('复检失败：条目没有被标记为 disabled')
+	} catch (error) {
+		try { writeFileAtomic(patchFile, original) } catch (inner) { /* 回滚失败也要如实说 */ }
+		return { ok: false, backup, message: '修改或复检失败，已按原字节回滚：' + String(error && error.message ? error.message : error) }
+	}
+	return {
+		ok: true,
+		verified: true,
+		backup,
+		message: '已把条目 ' + entryId + ' 标记为 disabled（原文件备份：' + sibling + '）。完全退出并重新打开 DSH 后生效。',
+	}
+}
+
+/** 从最近一份快照恢复 profile 配置：先存当前状态，再恢复，再逐字复检。 */
+function fixRestoreProfileSnapshot(params) {
+	const profile = params !== null && typeof params === 'object' && typeof params.profile === 'string' ? params.profile : ''
+	const wanted = params !== null && typeof params === 'object' && typeof params.snapshotId === 'string' ? params.snapshotId : ''
+	const snapshots = listSnapshots(20)
+	// 不带参数 = 恢复最近一份快照（面板「一键修复全部」走这条路）。
+	const snapshotId = wanted.length > 0 ? wanted : (snapshots.length > 0 ? snapshots[0].id : '')
+	if (!/^[A-Za-z0-9._-]+$/.test(snapshotId)) return { ok: false, message: '快照 id 不合法。' }
+	const target = snapshots.find(item => item.id === snapshotId)
+	if (target === undefined) return { ok: false, message: '找不到快照 ' + snapshotId + '。' }
+	const result = restoreSnapshot(snapshotId)
+	if (result.ok !== true) return { ok: false, message: result.message }
+	const mismatches = []
+	for (const filename of ['cordis.patch.yml', 'package.json']) {
+		const source = join(target.path, 'profiles', profile, filename)
+		const dest = join(profilesRoot(), profile, filename)
+		if (!existsSync(source) || !existsSync(dest)) continue
+		if (!readFileSync(source).equals(readFileSync(dest))) mismatches.push(filename)
+	}
+	if (mismatches.length > 0) {
+		return { ok: false, backup: result.backup, message: '恢复后复检不一致（' + mismatches.join('、') + '），当前状态仍留在安全快照 ' + result.backup + '。' }
+	}
+	return {
+		ok: true,
+		verified: true,
+		backup: result.backup,
+		message: '已从快照 ' + snapshotId + '（' + target.createdAt + '）恢复 ' + profile + ' 的配置，恢复前的内容另存为 '
+			+ result.backup + '。若插件实体缺失，再执行 pnpm install --no-frozen-lockfile 重装；完全退出并重开 DSH 后生效。',
+	}
+}
+
+/** 把本地 provider 的 max 档改映射到 xhigh：先备份，再改一处，最后逐字复检。 */
+function fixRemapReasoningEffort(params) {
+	const profile = params !== null && typeof params === 'object' && typeof params.profile === 'string' ? params.profile : ''
+	const provider = params !== null && typeof params === 'object' && typeof params.provider === 'string' ? params.provider : ''
+	const model = params !== null && typeof params === 'object' && typeof params.model === 'string' ? params.model : ''
+	const effort = params !== null && typeof params === 'object' && typeof params.effort === 'string' ? params.effort : 'max'
+	const to = params !== null && typeof params === 'object' && typeof params.to === 'string' ? params.to : 'xhigh'
+	const alsoDefault = params !== null && typeof params === 'object' && params.alsoDefault === true
+	if (profile.length === 0 || provider.length === 0 || model.length === 0) {
+		// 不带参数 = 把所有本地 provider 的 max 档都改掉（面板「一键修复全部」走这条路）。
+		const targets = checkReasoningEffortCompatibility()
+		if (targets.length === 0) return { ok: true, unchanged: true, message: '没有需要改写的档位映射。' }
+		const done = []
+		for (const item of targets) {
+			const result = remapReasoningEffortOne(item.params)
+			if (result.ok === true) done.push(item.params.provider + '/' + item.params.model)
+		}
+		return { ok: true, verified: true, message: '已改写 ' + done.length + ' 处档位映射：' + (done.length > 0 ? done.join('、') : '（均未成功）') + '。重开会话后生效。' }
+	}
+	return remapReasoningEffortOne(params)
+}
+
+function remapReasoningEffortOne(params) {
+	const profile = params !== null && typeof params === 'object' && typeof params.profile === 'string' ? params.profile : ''
+	const provider = params !== null && typeof params === 'object' && typeof params.provider === 'string' ? params.provider : ''
+	const model = params !== null && typeof params === 'object' && typeof params.model === 'string' ? params.model : ''
+	const effort = params !== null && typeof params === 'object' && typeof params.effort === 'string' ? params.effort : 'max'
+	const to = params !== null && typeof params === 'object' && typeof params.to === 'string' ? params.to : 'xhigh'
+	const alsoDefault = params !== null && typeof params === 'object' && params.alsoDefault === true
+	if (!/^[A-Za-z0-9._-]+$/.test(profile)) return { ok: false, message: '参数不合法（profile / provider / model）。' }
+	if (provider.length === 0 || model.length === 0) return { ok: false, message: '参数不合法（profile / provider / model）。' }
+	if (!/^[A-Za-z][A-Za-z0-9_-]*$/.test(effort) || !/^[A-Za-z][A-Za-z0-9_-]*$/.test(to)) return { ok: false, message: '档位名不合法。' }
+	const profileDir = join(profilesRoot(), profile)
+	if (!isPathInside(profileDir, profilesRoot())) return { ok: false, message: 'profile 路径越界。' }
+	const patchFile = join(profileDir, 'cordis.patch.yml')
+	let original = null
+	try { original = readFileSync(patchFile) } catch (error) { return { ok: false, message: '读取 patch 层失败：' + String(error && error.message ? error.message : error) } }
+	let expected = original.toString('utf8')
+	const edited = remapEffort(expected, provider, model, effort, to)
+	if (edited.ok !== true) return { ok: false, message: edited.reason }
+	expected = edited.text
+	let defaultChanged = false
+	if (alsoDefault) {
+		const defaultEdit = setEntryField(expected, 'agent-default-model', 'reasoningEffort', to)
+		if (defaultEdit.ok === true) { expected = defaultEdit.text; defaultChanged = true }
+	}
+	const stamp = Date.now()
+	const backup = join(backupDir(), 'effort-' + stamp + '-' + randomBytes(4).toString('hex') + '-' + profile)
+	mkdirp(backup)
+	writeFileSync(join(backup, 'original.yml'), original)
+	const sibling = patchFile + '.bak-' + stamp
+	try { writeFileSync(sibling, original) } catch (error) { /* 同目录备份写不了也继续，备份目录里还有一份 */ }
+	try {
+		writeFileAtomic(patchFile, expected)
+		const after = readFileSync(patchFile, 'utf8')
+		if (after !== expected) throw new Error('写回后内容与预期不一致')
+		const check = parseProviders(after).find(item => item.provider === provider)
+		const target = check !== undefined ? check.models.find(item => item.id === model) : undefined
+		if (target === undefined || target.efforts[effort] !== to) throw new Error('复检失败：档位映射没有改成功')
+	} catch (error) {
+		try { writeFileAtomic(patchFile, original) } catch (inner) { /* 回滚失败也要如实说 */ }
+		return { ok: false, backup, message: '修改或复检失败，已按原字节回滚：' + String(error && error.message ? error.message : error) }
+	}
+	return {
+		ok: true,
+		verified: true,
+		backup,
+		message: '已把 ' + provider + ' 的 ' + model + ' 的 ' + effort + ' 档改映射到 ' + to
+			+ (defaultChanged ? '，默认模型的 reasoningEffort 也一并改了' : '')
+			+ '（原文件备份：' + sibling + '）。重开会话后生效。',
+	}
+}
+
 function scan() {
 	const builtin = [
 		checkDesktopAcl,
@@ -1722,6 +2240,13 @@ function scan() {
 		checkRuntimePathDrift,
 		checkRuntimeMetadataStale,
 		checkPermissionTooBroad,
+		checkProfileEntryUnresolvable,
+		checkProfileBundleMissing,
+		checkProfileConfigWiped,
+		checkLocalProviderOffline,
+		checkReasoningEffortCompatibility,
+		checkHostCpuSaturation,
+		checkKnownPluginDefects,
 	]
 	const findings = []
 	for (const check of builtin) {
@@ -2419,6 +2944,9 @@ const FIXES = {
 	'workspace-acl': fixWorkspaceAcl,
 	'permission-too-broad': fixPermissionTooBroad,
 	'reap-zombies': fixReapZombies,
+	'disable-profile-entry': fixDisableProfileEntry,
+	'restore-profile-snapshot': fixRestoreProfileSnapshot,
+	'remap-reasoning-effort': fixRemapReasoningEffort,
 	'refresh-shell': () => {
 		const ok = refreshShellIcons()
 		return { ok, message: ok ? '已通知外壳重新取图标（不用重启资源管理器）。' : '刷新外壳失败，可以手动重启资源管理器。' }
@@ -4090,7 +4618,7 @@ async function handle(req, res) {
 
 export const inject = ['workspaceRegistry']
 
-export { scan, readHistory, rescueWeb, buildAiReport, writeAiReport, checkUpdate, buildDiffReport, writeDiffReport, doctorSys, doctorSysPath, LOW_LABEL_PATTERN, sanitizeText, readAsarJson, compareSemver, semverSatisfies, unmetDshRequirements, fixIntegrityLabelOnPath, fixRestorePatchLayer, loadCheckPacks, validateCheckPack, matchPackRegex, readCompatibility, setPluginVersionExemption, snapshotAllProfiles, listSnapshots, restoreSnapshot, checkRuntimePathDrift }
+export { scan, readHistory, rescueWeb, buildAiReport, writeAiReport, checkUpdate, buildDiffReport, writeDiffReport, doctorSys, doctorSysPath, LOW_LABEL_PATTERN, sanitizeText, readAsarJson, compareSemver, semverSatisfies, unmetDshRequirements, fixIntegrityLabelOnPath, fixRestorePatchLayer, loadCheckPacks, validateCheckPack, matchPackRegex, readCompatibility, setPluginVersionExemption, snapshotAllProfiles, listSnapshots, restoreSnapshot, checkRuntimePathDrift, checkProfileEntryUnresolvable, checkProfileBundleMissing, checkProfileConfigWiped, checkLocalProviderOffline, checkReasoningEffortCompatibility, checkHostCpuSaturation, hostCpuFindings, checkKnownPluginDefects, hostPackageNames, fixDisableProfileEntry, fixRestoreProfileSnapshot, fixRemapReasoningEffort }
 
 export function applyFixById(id) {
 	const fix = Object.prototype.hasOwnProperty.call(FIXES, id) ? FIXES[id] : null

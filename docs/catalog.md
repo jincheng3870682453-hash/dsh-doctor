@@ -36,6 +36,13 @@
 | 12 | `workspace-not-grantable` | `workspace-not-grantable` | Windows：owner 非当前用户且无 WRITE_DAC，DSH 无法授予沙箱权限 | 0.5.3 |
 | 27 | `workspace-low-label` | `workspace-low-label` | 注册的工作区被写入 Low 完整性标签 → 编译产物继承 Low、安装器报错、拖放文件时发出警告 | 0.14.12 |
 | 28 | `workspace-everyone-deny` | `workspace-low-label`（同一 SDDL 判据） | 工作区保留 Everyone 删除拒绝项，影响项目内正常清理 | 0.14.12 |
+| 29 | `profile-entry-unresolvable` | `profile-entry-unresolvable` | patch 层启用的条目指向本机不存在的包 → 启动审计失败、桌面版崩溃 | 0.16.0 |
+| 30 | `profile-bundle-missing` | `profile-bundle-missing` | profile 登记的 bundle 解析不出来 → 启动时跳过、功能缺失 | 0.16.0 |
+| 31 | `profile-config-wiped` | `profile-config-wiped` | 当前配置相对最近快照大幅塌陷 → 预设、provider、MCP 一起消失 | 0.16.0 |
+| 32 | `local-provider-offline` | `local-provider-offline` | 本机自建端点没有进程监听 → 走该 provider 的请求全部 503 | 0.16.0 |
+| 33 | `reasoning-effort-unsupported` | `reasoning-effort-unsupported` | 本地 provider 把 max 档映射到 max → 每轮 400 | 0.16.0 |
+| 34 | `host-cpu-saturated` | `host-cpu-saturated` | 宿主进程占满一个 CPU 核 → 界面整体无响应 | 0.16.0 |
+| 35 | `known-plugin-loop` | `known-plugin-loop` | 已装插件命中已知缺陷指纹（刷新循环） | 0.16.0 |
 
 ## 二、修复项（可回滚）
 
@@ -52,6 +59,9 @@
 | 9 | `permission-too-broad` | 为旧会话追加安全权限事件并更新投影缓存 | `session-perm-<ts>/` 下保存日志与缓存 | 解压回读日志、回读缓存；缓存失败时恢复日志 | 重开会话；当前会话跳过 |
 | 10 | `reap-zombies` | 复核命令行后回收失效的 DSH web 进程 | **不可回滚** | 仅返回实际终止的 PID；不属于文件事务 | 立即 |
 | 11 | `refresh-shell` | 通知 Explorer 重新获取图标 | **不可回滚** | 仅证明系统通知已发出，不证明所有图标已重绘 | 立即 |
+| 12 | `disable-profile-entry` | 把 patch 层里指定条目标记为 `disabled` | `~/.dsh/dsh-doctor-backups/patch-<ts>-<profile>/original.yml`；同目录另存 `cordis.patch.yml.bak-<ts>` | 逐字复检：条目确为 disabled 且其余字节未变；失败按原字节回滚 | 重启桌面端 |
+| 13 | `restore-profile-snapshot` | 从最近一份快照恢复 profile 配置 | 恢复前自动另存一份安全快照（`~/.dsh/dsh-doctor/snapshots/<id>`） | 恢复后与快照逐字比对；不一致即判失败 | 重启桌面端 |
+| 14 | `remap-reasoning-effort` | 把本地 provider 的 `max: max` 改成 `max: xhigh` | `~/.dsh/dsh-doctor-backups/effort-<ts>-<profile>/original.yml`；同目录另存 `cordis.patch.yml.bak-<ts>` | 写回后逐字复检映射结果；失败按原字节回滚 | 重开会话 |
 
 ## 三、仅报告、不自动修复（及原因）
 
@@ -90,3 +100,17 @@
 | `runtime-path-drift` | 安装目录 `resources\runtime` 为空，实际 pnpm 已迁到用户 `dsh-runtimes` | 只报告，不修改安装目录；等待 DSH 更新器修复 |
 
 > 兼容豁免是官方机制，不是旧内核沙箱。跨版本强制放行仍可能导致崩溃或数据丢失。
+
+## 启动与运行期新坑（v0.16.0）
+
+| 检查 id | 检测内容 | 处理方式 |
+| --- | --- | --- |
+| `profile-entry-unresolvable` | patch 层启用的条目，其包在宿主 `app.asar` 与 profile `node_modules` 中都不存在 | 可「禁用该条目」：备份后只改这一处并逐字复检 |
+| `profile-bundle-missing` | profile `package.json` 登记的 bundle 解析不出来 | 只报告；装包或从 bundles 里删掉由用户决定 |
+| `profile-config-wiped` | 当前 patch 层与 bundles 相对最近快照大幅塌陷 | 可「从快照恢复」：先存安全快照，再恢复并逐字复检 |
+| `local-provider-offline` | 回环 provider 的端口没有进程监听 | 只报告端点与涉及模型；doctor 不代拉模型服务 |
+| `reasoning-effort-unsupported` | 本地 provider 把 `max` 档映射到 `max` | 可「改写档位」：`max: xhigh`，UI 显示不变 |
+| `host-cpu-saturated` | 1.5 秒采样里宿主吃掉超过 1.2 秒 CPU 时间 | 只报告；可配合宿主 CDP 采样定位调用栈 |
+| `known-plugin-loop` | 已装插件命中已知缺陷指纹 | 只报告；修复要落到插件上游仓库 |
+
+> 这七条目前只在 JS 实现（插件面板与 Node CLI）里生效，Windows 急救 EXE 尚未覆盖，覆盖差异见 [compatibility.md](compatibility.md)。

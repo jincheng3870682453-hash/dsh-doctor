@@ -1,7 +1,7 @@
 # DSH Doctor · 交接文档
 
 > 面向接手的 Agent / 维护者：本文档提供继续维护所需的背景信息，无需查阅历史对话记录。
-> 最后更新：2026-12-12 · 当前版本 **v0.15.0** · 仓库：`github.com/jincheng3870682453-hash/dsh-doctor`
+> 最后更新：2026-12-20 · 当前版本 **v0.16.0** · 仓库：`github.com/jincheng3870682453-hash/dsh-doctor`
 
 ---
 
@@ -19,8 +19,8 @@ DSH 桌面端在 Windows 上可能引发若干系统状态级问题（典型问�
 
 | 项 | 值 |
 |---|---|
-| 最新 Release | `v0.15.0`（2026-12-12 发布，4 个资产：exe / unix tar / 环境包 / SHA256SUMS；Release 正文已更新为正式公告） |
-| 插件版本 | `plugin/package.json` → 0.15.0（npm **已发布 0.15.0**，2026-12-12） |
+| 最新 Release | `v0.15.0`（2026-12-12 发布，4 个资产：exe / unix tar / 环境包 / SHA256SUMS；v0.16.0 待发布） |
+| 插件版本 | `plugin/package.json` → 0.16.0（npm 待发布） |
 | npm | **`dsh-doctor-plugin@0.15.0`**（latest；tarball SHA-1 `c1bf79ea3f2150d7669b3cc0892b272e5c40f847`；11 个文件，含两个 worker 与引擎；包内引擎与发行 EXE 逐字节一致） |
 | 分支 | `main`（本地与远端内容一致；远端历史由 API 推送重写为单提交，本地提交前需 `git reset --soft origin/main` 对齐） |
 | CI | `.github/workflows/ci.yml`（三系统冒烟 + 集成 + 压力）、`build.yml`（构建 + 产物冒烟 + tag 自动发版） |
@@ -39,15 +39,25 @@ DSH 桌面端在 Windows 上可能引发若干系统状态级问题（典型问�
 
 ---
 
+## 1.2 启动与运行期新坑（v0.16.0）
+
+- **新增判断依据**：宿主 `resources/app.asar` 的头部索引里列有本版真实带有的包名（`hostPackageNames()`）。这是「patch 层里的条目能不能加载」的唯一可靠判据——patch 层的 `name` 是 bundle 标识，不等于磁盘上的物理包名（`@deepseek-ai/dsh-cua` 也不在 `app.asar` 的 `node_modules` 里，却能正常加载）。宿主包集合读不出来时相关检查直接不报。
+- **新检查项**（只在 JS 实现生效，EXE 未覆盖）：`profile-entry-unresolvable`、`profile-bundle-missing`、`profile-config-wiped`、`local-provider-offline`、`reasoning-effort-unsupported`、`host-cpu-saturated`、`known-plugin-loop`。
+- **新修复项**：`disable-profile-entry`、`restore-profile-snapshot`、`remap-reasoning-effort`。三者都遵循「备份 → 只改一处 → 逐字复检 → 失败按原字节回滚」；不带参数调用时按「同类全修」处理（面板「一键修复全部」走这条路），带参数时只处理指定对象。
+- **新模块**：`plugin/lib/profile-audit.mjs` 是纯解析模块（不碰文件系统），负责 patch 层的条目 / provider / 档位映射解析与行级改写，单测直接引它。
+- **已知缺陷插件表**：`KNOWN_PLUGIN_DEFECTS` 留源码指纹，目前收录 `dsh-our-free-model` 的未初始化缓存变量（刷新循环 → 宿主吃满一个核 → 界面卡死）。第三方代码只报告不改，修复要落到上游仓库。
+
+---
+
 ## 2. 目录地图
 
 | 路径 | 作用 |
 |---|---|
-| `plugin/` | **核心插件**：`lib/index.js`（host ~2100 行）、`lib/client.js`（面板）、`lib/scan-worker.mjs`（后台扫描线程）、`locale/*.json`、`cordis.patch.yml`、`icon.svg`、`package.json`（声明 `dsh.bundle.patch`） |
+| `plugin/` | **核心插件**：`lib/index.js`（host，含 v0.16.0 新增检查与修复）、`lib/profile-audit.mjs`（纯解析模块，无 fs 依赖）、`lib/client.js`（面板）、`lib/scan-worker.mjs`（后台扫描线程）、`locale/*.json`、`cordis.patch.yml`、`icon.svg`、`package.json`（声明 `dsh.bundle.patch`） |
 | `doctor-sys/` | **Rust 底层原语引擎**（设计文档 D1/§9 的 P0 落地）：零第三方依赖、静态单文件、JSON over stdio、15 个原语 + selftest。协议与实测记录见 `doctor-sys/README.md` |
 | `docs/install.md` | 安装方式详解（npm / 本地 zip / 命令行 / AI + 桌面端限制） |
 | `docs/fixable.md` / `docs/traps.md` / `docs/catalog.md` / `docs/baseline.md` / `docs/protocol.md` / `docs/design.md` | 修复清单 / 问题记录 / 修复目录 / 差异基线 / 检查包协议 / 架构设计 |
-| `bugs/` | Bug 图鉴：`01`–`15` 已确认；`unverified.md` 为**疑似未验证清单**（排查线索，不作为结论） |
+| `bugs/` | Bug 图鉴：`01`–`21` 已确认；`unverified.md` 为**疑似未验证清单**（排查线索，不作为结论） |
 | `tools/cli.mjs` | 跨平台菜单式 CLI（scan/fix/history/rescue/report/diff） |
 | `tools/mcp.mjs` | stdio MCP server（doctor_scan / doctor_history / doctor_fix / doctor_rescue / doctor_sys_list / doctor_sys） |
 | `tools/watch.mjs` | 外部守护脚本（Windows 气泡通知，引擎优先） |

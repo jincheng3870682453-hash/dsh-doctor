@@ -140,6 +140,7 @@ window.__ModuleLoader__.load({
 			confirmAllowPlugin: '该插件声明的 DSH 依赖不满足当前内核，强制放行可能导致崩溃或数据丢失。确认允许运行？',
 			confirmRevokePlugin: '撤销后，该插件将在下次启动时被 DSH 兼容性预检禁用。确认撤销？',
 			confirmRestoreSnapshot: '将用最近快照覆盖 profile 配置文件；当前状态会另存为安全快照。确认恢复？',
+			confirmRestoreProfileSnapshot: '将用最近一份快照覆盖 profile 配置文件（cordis.patch.yml、package.json 等）；当前状态会先另存为安全快照。确认恢复？',
 			confirmSafeRescue: '安全模式会从官方 web 模板重建 rescue profile，不加载桌面 profile 的插件。确认启动？',
 			snapshot: '升级前快照',
 			snapshotBusy: '快照中…',
@@ -172,6 +173,9 @@ window.__ModuleLoader__.load({
 			fixAutoProfileHostDup: '自动隔离宿主包',
 			fixAllowPluginVersion: '允许运行',
 			fixRevokePluginVersion: '撤销放行',
+			fixDisableProfileEntry: '禁用该条目',
+			fixRestoreProfileSnapshot: '从快照恢复',
+			fixRemapReasoningEffort: '改写档位',
 		}
 
 		const en = {
@@ -289,6 +293,7 @@ window.__ModuleLoader__.load({
 			confirmAllowPlugin: 'This plugin does not satisfy the current DSH peer requirements. Forcing it to run may cause crashes or data loss. Continue?',
 			confirmRevokePlugin: 'The plugin will be disabled by DSH compatibility preflight on next startup. Revoke the exemption?',
 			confirmRestoreSnapshot: 'Profile configuration files will be restored from the latest snapshot; the current state will be saved first. Continue?',
+			confirmRestoreProfileSnapshot: 'Profile configuration files (cordis.patch.yml, package.json, …) will be overwritten from the latest snapshot; the current state is saved first. Continue?',
 			confirmSafeRescue: 'Safe mode rebuilds the official rescue profile from the web template and does not load desktop-profile plugins. Continue?',
 			snapshot: 'Pre-upgrade snapshot',
 			snapshotBusy: 'Saving snapshot…',
@@ -321,6 +326,9 @@ window.__ModuleLoader__.load({
 			fixAutoProfileHostDup: 'Auto-quarantine host packages',
 			fixAllowPluginVersion: 'Allow to run',
 			fixRevokePluginVersion: 'Revoke exemption',
+			fixDisableProfileEntry: 'Disable entry',
+			fixRestoreProfileSnapshot: 'Restore from snapshot',
+			fixRemapReasoningEffort: 'Remap effort level',
 		}
 
 		function makeTranslator(dictionary) {
@@ -595,6 +603,9 @@ window.__ModuleLoader__.load({
 			'auto-profile-host-dup': 'fixAutoProfileHostDup',
 			'allow-plugin-version': 'fixAllowPluginVersion',
 			'revoke-plugin-version': 'fixRevokePluginVersion',
+			'disable-profile-entry': 'fixDisableProfileEntry',
+			'restore-profile-snapshot': 'fixRestoreProfileSnapshot',
+			'remap-reasoning-effort': 'fixRemapReasoningEffort',
 		}
 
 		function fixLabel(id, t) {
@@ -1031,6 +1042,7 @@ window.__ModuleLoader__.load({
 				if (typeof fixId !== 'string' || fixId.length === 0) return
 				if (fixId === 'allow-plugin-version' && typeof window !== 'undefined' && typeof window.confirm === 'function' && !window.confirm(t('confirmAllowPlugin'))) return
 				if (fixId === 'revoke-plugin-version' && typeof window !== 'undefined' && typeof window.confirm === 'function' && !window.confirm(t('confirmRevokePlugin'))) return
+				if (fixId === 'restore-profile-snapshot' && typeof window !== 'undefined' && typeof window.confirm === 'function' && !window.confirm(t('confirmRestoreProfileSnapshot'))) return
 				setPending(fixId)
 				api.fix(fixId, false, params).then((result) => {
 					const ok = result !== null && result.ok === true

@@ -22,6 +22,11 @@
 | [14](14-workspace-missing.md) | 工作区目录不存在，会话无法运行 | DSH 引起 |
 | [15](15-plugin-service-pending.md) | 插件 pending 等待缺失服务，启动失败 | DSH/插件依赖 |
 | [16](16-workspace-low-label.md) | 工作区被标记为 Low 完整性标签（编译产物/安装器/拖放受影响） | DSH 引起（官方确认为有意设计） |
+| [17](17-profile-entry-unresolvable.md) | 条目指向的包在本机不存在 → 启动审计失败、桌面版崩溃 | DSH / 插件依赖 |
+| [18](18-profile-config-wiped.md) | 配置被批量清空：预设、provider、MCP 一起消失 | DSH 引起 |
+| [19](19-local-provider-offline.md) | 本地模型服务没在跑 → 请求全部 503 | 部署环境 |
+| [20](20-reasoning-effort-unsupported.md) | 推理档位不被本地 chat template 支持 → 每轮 400 | 部署环境 |
+| [21](21-plugin-refresh-loop.md) | 第三方插件刷新循环 → 宿主吃满一个核、界面卡死 | 插件缺陷 |
 
 ## 疑似待验证（排查线索，不作为结论）
 

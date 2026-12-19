@@ -28,6 +28,7 @@ jobs:
         run: |
           node --check plugin/lib/index.js
           node --check plugin/lib/client.js
+          node --check plugin/lib/profile-audit.mjs
           node --check tools/cli.mjs
           node --check tools/mcp.mjs
       - name: CLI version and platform-independent regression tests
@@ -45,6 +46,7 @@ jobs:
           node tests/runtime-drift.test.mjs
           node tests/file-fixes.test.mjs
           node tests/client-ui.test.mjs
+          node tests/profile-audit.test.mjs
       - name: CLI scan on a clean home
         shell: bash
         env:

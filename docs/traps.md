@@ -229,6 +229,24 @@ icacls "<工作区目录>" /remove:d '*S-1-1-0'
 
 **彻底处理**：官方已确认该行为是有意设计（权限修改作为跨会话复用的缓存，dispose 时不撤销，以节省一次全树递归）。因此 DSH 运行期间，每次向该工作区供给权限都可能重新写入。若反复复发，可将工作区迁移到沙箱外的普通目录，或在每次供给后执行一次体检。
 
+### 26. 配置被批量清空：预设、provider、MCP 一起消失
+
+**症状**：开会话报 `RemoteError: Unknown agent preset: omni`；本地模型 provider 消失；MCP 全部失效。
+
+**根因**：排障过程中点过「强制关闭所有插件」，该动作整体重写 `cordis.patch.yml` 与 `package.json`（668 行 / 32035 字节 → 22 行 / 661 字节，bundles 21 → 3），留下一份「看起来合法」的精简配置。会话里存的预设 id 还在，注册表里已经没有了。
+
+**修复方法**：从 doctor 快照恢复（面板「工具 → 恢复最近快照」，或 v0.16.0 的 `profile-config-wiped` 检查一键恢复）；恢复后若插件实体缺失，执行 `pnpm install --no-frozen-lockfile` 重装。
+
+### 27. 第三方插件的刷新循环：宿主吃满一个核，界面整体卡死
+
+**症状**：窗口还在，但整个界面无响应；宿主进程稳定占满一个 CPU 核（采样 `+4.06s / 4s`）。
+
+**根因**：插件把缓存变量声明成没有初始值的 `let`，比较永远不成立，于是每次都判定「需要刷新」；`refresh` 触发 `emitTopology` 又绕回来重新比对，形成死循环。已确认案例：`dsh-our-free-model` 的 `nativeModelTraeMaxContext`（本机没有 TRAE 账号，缓存永远是 `undefined`）。
+
+**定位**：宿主开着 CDP 调试口（启动日志会打印 devtools URL），可直接对宿主 V8 做 CPU 采样定位调用栈。
+
+**修复方法**：改插件源码并提交上游（补丁打在 `node_modules` 里，重装即被覆盖）。doctor v0.16.0 的 `known-plugin-loop` 按源码指纹直接认出来，`host-cpu-saturated` 负责指出占满一个核的进程。
+
 ## 三、会话格式类
 
 ### 16. 插件仍在列表中但功能不可用（插件版本与运行时不一致）
@@ -305,6 +323,18 @@ v4 明确拒收 `kind: "plugin"`，要求使用 producer-owned 的 kind（如 `s
 
 ---
 
+### 28. 本地模型服务没在跑 / 推理档位不被本地模板支持
+
+**症状 A**：请求一直 503，卡在 `Loading model`。
+
+**症状 B**：每一轮都 400：`reasoning_effort ['max'] is not supported by the chat template, supported levels: low,high,xhigh`。
+
+**根因 A**：provider 指向 `http://127.0.0.1:8080/v1`，但 llama-server 没启动，端口没人监听；DSH 只把上游连接失败翻译成 503，提示里不说是哪个端口。
+
+**根因 B**：本地 llama.cpp 的 chat template 只认 `low` / `high` / `xhigh`，profile 里却把 UI 上的 Max 映射成 `max`。**云端接口支持 max**（NVIDIA NIM 实测 `max` / `xhigh` / `high` 全部 200），所以不能一刀切禁用 `max`。
+
+**修复方法**：A：先把本地模型服务起起来。B：把映射改成 `max: xhigh`（UI 仍显示 Max，实际发 xhigh），默认模型的 `reasoningEffort: max` 一并改；doctor v0.16.0 的 `reasoning-effort-unsupported` 只查回环 provider，云端配置不受影响。
+
 ## 五、桌面图标闪烁 / 抖动
 
 与图标变白具有相同根因：**桌面被注册为工作区**。区别仅在症状表现：变白源于权限（Low 标签），闪烁源于重绘。
@@ -356,6 +386,22 @@ Plugin @deepseek-ai/dsh-tools@0.2.0-rc.2 is incompatible with dsh 0.2.1-rc.1
 3. 使用**桌面端自带的运行时** + profile 副本验证：stderr 无告警即成功。
 
 **副作用提示**：桌面端崩溃自修复可能清空 `cordis.patch.yml` 的 patch 层（主题、provider、MCP 全部丢失），原文件通常保留 `.bak-<ms>`；恢复时需删除对应旧插件行。若新插件仅写入 `dependencies` 而未列入 `dsh.profile.bundles`，则处于已安装但未启用状态。
+
+### 29. 条目指向本机不存在的包：启动审计失败，宿主 exit 1
+
+**症状**：桌面版双击即退，进程不驻留。日志：
+
+```text
+Error: dsh desktop host exited with 1: dsh: warning: 1 entry did not activate
+cua-macos (@deepseek-ai/dsh-cua-macos): failed to import:
+  ModuleNotFoundError: Cannot find package '@deepseek-ai/dsh-cua-macos'
+```
+
+**根因**：`cordis.patch.yml` 里留着别的平台专属条目（这里是 macOS 专属的 cua），本机根本没有这个包，启动审计判定该条目未激活，宿主随即 `exit 1`，桌面版跟着崩溃。
+
+**判据陷阱**：patch 层里的 `name` 是 bundle 标识，**不等于**磁盘上的物理包名——`@deepseek-ai/dsh-cua` 同样不在宿主 `app.asar` 的 `node_modules` 里，却能正常加载。因此「这个包名在不在 node_modules」不是判据，可靠判据是「宿主这一版到底带没带这个包」。
+
+**修复方法**：v0.16.0 的 `profile-entry-unresolvable` 会主动核对宿主包集合并给出证据，可一键把该条目标记为 `disabled`（备份 → 只改这一处 → 逐字复检 → 失败按原字节回滚）。禁用优于删除：条目还在，随时能改回来。
 
 ## 七、方法论
 
